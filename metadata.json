@@ -1,0 +1,6 @@
+{
+  "name": "Meridian Cashflow",
+  "description": "Personal cashflow and expense categorization webapp with WealthSimple CSV & QFX import, keyword auto-categorization, annual category-by-month reports, and Google Drive JSON sync.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
