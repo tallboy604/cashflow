@@ -38,6 +38,8 @@ export interface Transaction {
   autoMatchedRuleId?: string;
 }
 
+export type AccountType = 'cash' | 'chequing_savings' | 'credit' | 'investment';
+
 export interface LedgerDocument {
   version: number;
   updatedAt: string;
@@ -46,6 +48,7 @@ export interface LedgerDocument {
   rules: CategorizationRule[];
   transactions: Transaction[];
   closedAccounts?: string[];
+  accountTypes?: Record<string, AccountType>;
 }
 
 export interface DriveFileMeta {

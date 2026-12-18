@@ -1,12 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   BarChart3,
+  Download,
   GitCompare,
   Landmark,
   Table2,
   Upload,
 } from 'lucide-react';
+import { exportOverviewPdf } from '../utils/reportPdfExport';
 import {
+  AccountType,
   Category,
   DrillDownContext,
   FlowType,
@@ -40,6 +43,7 @@ interface AnnualReportViewProps {
   transactionsByYear: Map<number, Transaction[]>;
   allAccounts: string[];
   closedAccounts?: string[];
+  accountTypes?: Record<string, AccountType>;
   hasTransactions: boolean;
   availableYears: number[];
   selectedYear: number;
@@ -59,6 +63,7 @@ export function AnnualReportView({
   transactionsByYear,
   allAccounts,
   closedAccounts = [],
+  accountTypes = {},
   hasTransactions,
   availableYears,
   selectedYear,
@@ -295,6 +300,36 @@ export function AnnualReportView({
     });
   };
 
+  const handleExportPdf = () => {
+    const selectedCategoryNames = Array.from(selectedCategoryIds).map((id) =>
+      id === UNCATEGORIZED_FILTER_ID
+        ? 'Uncategorized'
+        : categoryDisplayNames.get(id) ?? categoryMap.get(id)?.name ?? id
+    );
+
+    exportOverviewPdf({
+      year: activeYear,
+      currency,
+      totalIncome,
+      totalExpenses,
+      netCashflow,
+      activeMonthCount: effectiveActiveMonthCount,
+      selectedMonths,
+      selectedCategoryIds,
+      totalCategoryCount: categories.length + 1,
+      selectedCategoryNames,
+      incomeMonthTotals,
+      expenseMonthTotals,
+      netMonthTotals,
+      topIncomeCategories: topIncomeCategories.map((r) => ({ name: r.name, total: r.yearTotal })),
+      topExpenseCategories: topExpenseCategories.map((r) => ({ name: r.name, total: r.yearTotal })),
+      largestIncomeTxs: topIncomeTransactions,
+      largestExpenseTxs: topExpenseTransactions,
+      minAmount: minLargeThreshold,
+      includeExcludedLarge,
+      categoryNameMap: categoryDisplayNames,
+    });
+  };
 
   if (!hasTransactions) {
     return (
@@ -372,6 +407,15 @@ export function AnnualReportView({
                 <option key={y} value={y}>{y}</option>
               ))}
             </select>
+
+            <button
+              type="button"
+              onClick={handleExportPdf}
+              className="min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-medium bg-white dark:bg-[#161D22] border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer shadow-2xs"
+            >
+              <Download className="w-3.5 h-3.5" />
+              Export PDF
+            </button>
           </div>
         )}
       </div>
@@ -449,6 +493,7 @@ export function AnnualReportView({
           yearTransactions={yearTransactions}
           allAccounts={allAccounts}
           closedAccounts={closedAccounts}
+          accountTypes={accountTypes}
           categories={categories}
           hasTransactions={hasTransactions}
           availableYears={availableYears}

@@ -1,8 +1,41 @@
-import { useMemo, useState } from 'react';
-import { ChevronDown, ChevronRight } from 'lucide-react';
+import { useMemo } from 'react';
 import { Category, FlowType } from '../types/finance';
 
 export const UNCATEGORIZED_FILTER_ID = '__UNCATEGORIZED__';
+
+const EXPENSE_DOT_COLORS = [
+  '#2563eb', // blue-600
+  '#e11d48', // rose-600
+  '#d97706', // amber-600
+  '#7c3aed', // violet-600
+  '#ea580c', // orange-600
+  '#0891b2', // cyan-600
+  '#db2777', // pink-600
+  '#4f46e5', // indigo-600
+  '#ca8a04', // yellow-600
+  '#dc2626', // red-600
+  '#0d9488', // teal-600
+  '#64748b', // slate-500
+  '#3b82f6', // blue-500
+  '#f43f5e', // rose-500
+  '#f59e0b', // amber-500
+  '#8b5cf6', // violet-500
+];
+
+const INCOME_DOT_COLORS = [
+  '#059669', // emerald-600
+  '#0284c7', // sky-600
+  '#0d9488', // teal-600
+  '#2563eb', // blue-600
+  '#4f46e5', // indigo-600
+  '#0891b2', // cyan-600
+  '#10b981', // emerald-500
+  '#38bdf8', // sky-400
+  '#6366f1', // indigo-500
+  '#14b8a6', // teal-500
+];
+
+const EXCLUDED_DOT_COLOR = '#64748b'; // slate-500
 
 export function filterButtonClass(
   state: 'selected' | 'partial' | 'unselected',
@@ -10,7 +43,7 @@ export function filterButtonClass(
 ): string {
   const size = compact
     ? 'min-h-[28px] px-2 py-0.5 text-[11px] rounded-lg'
-    : 'min-h-[34px] px-2.5 py-1 text-xs rounded-xl';
+    : 'min-h-[32px] px-2.5 py-1 text-xs rounded-xl';
 
   if (state === 'selected') {
     return `${size} border font-medium bg-blue-50 dark:bg-blue-950/60 border-blue-300 dark:border-blue-800 text-blue-700 dark:text-blue-300 hover:bg-blue-100/70 dark:hover:bg-blue-950/80 transition-colors cursor-pointer select-none`;
@@ -53,13 +86,12 @@ export function CategoryFilterTree({
   includeExcluded = true,
   includeUncategorized = true,
 }: CategoryFilterTreeProps) {
-  const [collapsedBranchIds, setCollapsedBranchIds] = useState<Set<string>>(() => new Set());
-
   const {
     incomeParents,
     expenseParents,
     excludedParents,
     childrenByParent,
+    colorByCatId,
     allCategoryIds,
   } = useMemo(() => {
     const childrenMap = new Map<string, Category[]>();
@@ -100,11 +132,41 @@ export function CategoryFilterTree({
       list.sort(byName);
     }
 
+    // Assign consistent color dots matching the Categories by Month filter UI
+    const colors = new Map<string, string>();
+    const assignFlowColors = (parents: Category[], palette: string[]) => {
+      let idx = 0;
+      const walkChildren = (parentId: string) => {
+        for (const ch of childrenMap.get(parentId) ?? []) {
+          colors.set(ch.id, palette[idx % palette.length]);
+          idx += 1;
+          walkChildren(ch.id);
+        }
+      };
+      for (const p of parents) {
+        colors.set(p.id, palette[idx % palette.length]);
+        idx += 1;
+      }
+      for (const p of parents) {
+        walkChildren(p.id);
+      }
+    };
+
+    assignFlowColors(exp, EXPENSE_DOT_COLORS);
+    assignFlowColors(inc, INCOME_DOT_COLORS);
+    for (const p of exc) {
+      colors.set(p.id, EXCLUDED_DOT_COLOR);
+      for (const ch of childrenMap.get(p.id) ?? []) {
+        colors.set(ch.id, EXCLUDED_DOT_COLOR);
+      }
+    }
+
     return {
       incomeParents: inc,
       expenseParents: exp,
       excludedParents: exc,
       childrenByParent: childrenMap,
+      colorByCatId: colors,
       allCategoryIds: allIds,
     };
   }, [categories, includeExcluded, includeUncategorized]);
@@ -170,98 +232,149 @@ export function CategoryFilterTree({
     onChangeCategoryIds(next);
   };
 
-  const toggleBranchCollapse = (catId: string) => {
-    setCollapsedBranchIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(catId)) next.delete(catId);
-      else next.add(catId);
-      return next;
-    });
+  const flattenDescendants = (parentId: string): Category[] => {
+    const result: Category[] = [];
+    for (const ch of childrenByParent.get(parentId) ?? []) {
+      result.push(ch);
+      result.push(...flattenDescendants(ch.id));
+    }
+    return result;
   };
 
-  const renderTreeNode = (cat: Category, depth = 0) => {
-    const children = childrenByParent.get(cat.id) ?? [];
-    const hasChildren = children.length > 0;
-    const isCollapsed = collapsedBranchIds.has(cat.id);
-
-    const subtreeIds = hasChildren ? getSubtreeIds(cat.id) : [cat.id];
+  const renderParentGroup = (parent: Category) => {
+    const descendants = flattenDescendants(parent.id);
+    const hasChildren = descendants.length > 0;
+    const subtreeIds = hasChildren ? getSubtreeIds(parent.id) : [parent.id];
     const selectedInSubtree = subtreeIds.filter((id) => selectedCategoryIds.has(id)).length;
-    const state: 'selected' | 'partial' | 'unselected' =
+    const parentState: 'selected' | 'partial' | 'unselected' =
       selectedInSubtree === subtreeIds.length
         ? 'selected'
         : selectedInSubtree > 0
         ? 'partial'
         : 'unselected';
+    const parentColor = colorByCatId.get(parent.id) ?? EXCLUDED_DOT_COLOR;
 
     return (
-      <div key={cat.id} className="space-y-1">
-        <div className="flex items-center gap-1">
-          {hasChildren ? (
-            <button
-              type="button"
-              onClick={() => toggleBranchCollapse(cat.id)}
-              aria-label={isCollapsed ? `Expand ${cat.name}` : `Collapse ${cat.name}`}
-              className="w-5 h-5 rounded flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0 cursor-pointer"
-            >
-              {isCollapsed ? (
-                <ChevronRight className="w-3.5 h-3.5" />
-              ) : (
-                <ChevronDown className="w-3.5 h-3.5" />
-              )}
-            </button>
-          ) : (
-            <span className="w-5 shrink-0" />
-          )}
-
+      <div key={parent.id} className="space-y-1.5">
+        <div>
           <button
             type="button"
             onClick={() =>
-              hasChildren ? toggleCategoryBranch(cat.id) : toggleSingleCategory(cat.id)
+              hasChildren ? toggleCategoryBranch(parent.id) : toggleSingleCategory(parent.id)
             }
             title={
               hasChildren
-                ? `${cat.name} (${selectedInSubtree}/${subtreeIds.length} selected)`
-                : cat.name
+                ? `${parent.name} (${selectedInSubtree}/${subtreeIds.length} selected)`
+                : parent.name
             }
-            className={`${filterButtonClass(state, depth > 0)} inline-flex items-center gap-1.5 text-left`}
+            className={`${filterButtonClass(parentState, false)} inline-flex items-center gap-1.5 text-left`}
           >
-            <span className="truncate">{cat.name}</span>
+            <span
+              className={`w-2 h-2 rounded-xs shrink-0 ${
+                parentState === 'unselected' ? 'opacity-45' : ''
+              }`}
+              style={{ backgroundColor: parentColor }}
+            />
+            <span className="truncate max-w-[180px]">{parent.name}</span>
             {hasChildren && (
-              <span className="text-[10px] font-mono tabular-nums opacity-75 shrink-0">
+              <span className="text-[10px] font-mono tabular-nums opacity-70 shrink-0">
                 {selectedInSubtree}/{subtreeIds.length}
               </span>
             )}
           </button>
         </div>
 
-        {hasChildren && !isCollapsed && (
-          <div className="ml-2.5 pl-3 border-l border-slate-200 dark:border-slate-700/80 space-y-1">
-            {children.map((child) => renderTreeNode(child, depth + 1))}
+        {hasChildren && (
+          <div className="ml-2.5 pl-2.5 border-l border-slate-200 dark:border-slate-700/80 flex flex-wrap gap-1.5">
+            {descendants.map((ch) => {
+              const isSelected = selectedCategoryIds.has(ch.id);
+              const chColor = colorByCatId.get(ch.id) ?? parentColor;
+              return (
+                <button
+                  key={ch.id}
+                  type="button"
+                  onClick={() => toggleSingleCategory(ch.id)}
+                  title={`${parent.name} › ${ch.name} (${isSelected ? 'Selected' : 'Unselected'})`}
+                  className={`${filterButtonClass(isSelected ? 'selected' : 'unselected', true)} inline-flex items-center gap-1.5 text-left`}
+                >
+                  <span
+                    className={`w-2 h-2 rounded-xs shrink-0 ${isSelected ? '' : 'opacity-45'}`}
+                    style={{ backgroundColor: chColor }}
+                  />
+                  <span className="truncate max-w-[180px]">{ch.name}</span>
+                </button>
+              );
+            })}
           </div>
         )}
       </div>
     );
   };
 
+  const renderFlowSection = (
+    title: string,
+    flow: FlowType,
+    parents: Category[],
+    emptyLabel: string,
+    extraContent?: React.ReactNode
+  ) => (
+    <div className="space-y-2 pt-2.5 border-t border-slate-100 dark:border-slate-800/80 first:pt-0 first:border-t-0">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+          {title}
+        </span>
+        {parents.length > 0 && (
+          <div className="flex items-center gap-1.5 text-[11px]">
+            <button
+              type="button"
+              onClick={() => selectAllInFlow(flow)}
+              className="px-1 py-0.5 rounded font-medium text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+            >
+              Select all
+            </button>
+            <span className="text-slate-300 dark:text-slate-700">·</span>
+            <button
+              type="button"
+              onClick={() => clearAllInFlow(flow)}
+              className="px-1 py-0.5 rounded font-medium text-slate-500 dark:text-slate-400 hover:underline cursor-pointer"
+            >
+              Clear
+            </button>
+          </div>
+        )}
+      </div>
+
+      {parents.length > 0 || extraContent ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 items-start">
+          {parents.map((p) => renderParentGroup(p))}
+          {extraContent}
+        </div>
+      ) : (
+        <p className="text-[11px] text-slate-400">{emptyLabel}</p>
+      )}
+    </div>
+  );
+
   const isUncategorizedSelected = selectedCategoryIds.has(UNCATEGORIZED_FILTER_ID);
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-2.5">
+      {/* Header Row matching Categories by Month filter */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-            Categories
+          <span className="text-[11px] text-slate-500 dark:text-slate-400">
+            Select categories or individual subcategories
           </span>
           <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
             ({selectedCategoryCount}/{totalCategoryCount} selected)
           </span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5 text-xs">
+        <div className="flex flex-wrap items-center gap-1.5 text-[11px] shrink-0">
           <button
             type="button"
             onClick={selectAllCategories}
-            className="px-2 py-0.5 rounded text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:underline transition-colors cursor-pointer"
+            className="px-1.5 py-0.5 rounded font-medium text-blue-600 dark:text-blue-400 hover:underline transition-colors cursor-pointer"
           >
             All
           </button>
@@ -269,128 +382,44 @@ export function CategoryFilterTree({
           <button
             type="button"
             onClick={clearAllCategories}
-            className="px-2 py-0.5 rounded text-[11px] font-medium text-slate-500 dark:text-slate-400 hover:underline transition-colors cursor-pointer"
+            className="px-1.5 py-0.5 rounded font-medium text-slate-500 dark:text-slate-400 hover:underline transition-colors cursor-pointer"
           >
-            None
+            Clear
           </button>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-start">
-        {/* Column 1: Income Tree */}
-        <div className="space-y-2 md:pr-3 md:border-r md:border-slate-100 dark:md:border-slate-800/70">
-          <div className="flex items-center justify-between gap-2 pb-1 border-b border-slate-100 dark:border-slate-800/60">
-            <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
-              Income
-            </span>
-            {incomeParents.length > 0 && (
-              <div className="flex items-center gap-1 text-[10px]">
-                <button
-                  type="button"
-                  onClick={() => selectAllInFlow('income')}
-                  className="text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
-                >
-                  Select all
-                </button>
-                <span className="text-slate-300 dark:text-slate-700">·</span>
-                <button
-                  type="button"
-                  onClick={() => clearAllInFlow('income')}
-                  className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 cursor-pointer"
-                >
-                  Clear
-                </button>
-              </div>
-            )}
-          </div>
-          {incomeParents.length > 0 ? (
-            <div className="space-y-1.5">
-              {incomeParents.map((p) => renderTreeNode(p))}
-            </div>
-          ) : (
-            <p className="text-[11px] text-slate-400">No income categories</p>
-          )}
-        </div>
-
-        {/* Column 2: Expenses Tree */}
-        <div className="space-y-2 pt-2 md:pt-0 border-t md:border-t-0 border-slate-100 dark:border-slate-800/60 md:pr-3 md:border-r md:border-slate-100 dark:md:border-slate-800/70">
-          <div className="flex items-center justify-between gap-2 pb-1 border-b border-slate-100 dark:border-slate-800/60">
-            <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
-              Expenses
-            </span>
-            {expenseParents.length > 0 && (
-              <div className="flex items-center gap-1 text-[10px]">
-                <button
-                  type="button"
-                  onClick={() => selectAllInFlow('expense')}
-                  className="text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
-                >
-                  Select all
-                </button>
-                <span className="text-slate-300 dark:text-slate-700">·</span>
-                <button
-                  type="button"
-                  onClick={() => clearAllInFlow('expense')}
-                  className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 cursor-pointer"
-                >
-                  Clear
-                </button>
-              </div>
-            )}
-          </div>
-          {expenseParents.length > 0 ? (
-            <div className="space-y-1.5">
-              {expenseParents.map((p) => renderTreeNode(p))}
-            </div>
-          ) : (
-            <p className="text-[11px] text-slate-400">No expense categories</p>
-          )}
-        </div>
-
-        {/* Column 3: Excluded & Other / Uncategorized */}
-        <div className="space-y-2 pt-2 md:pt-0 border-t md:border-t-0 border-slate-100 dark:border-slate-800/60">
-          <div className="flex items-center justify-between gap-2 pb-1 border-b border-slate-100 dark:border-slate-800/60">
-            <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
-              {includeExcluded ? 'Excluded & Other' : 'Other'}
-            </span>
-            {includeExcluded && excludedParents.length > 0 && (
-              <div className="flex items-center gap-1 text-[10px]">
-                <button
-                  type="button"
-                  onClick={() => selectAllInFlow('excluded')}
-                  className="text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
-                >
-                  Select all
-                </button>
-                <span className="text-slate-300 dark:text-slate-700">·</span>
-                <button
-                  type="button"
-                  onClick={() => clearAllInFlow('excluded')}
-                  className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 cursor-pointer"
-                >
-                  Clear
-                </button>
-              </div>
-            )}
-          </div>
-
-          <div className="space-y-1.5">
-            {includeExcluded && excludedParents.map((p) => renderTreeNode(p))}
-
-            {includeUncategorized && (
-              <div className="flex items-center gap-1">
-                <span className="w-5 shrink-0" />
+      {/* Flow-Grouped Compact Horizontal-Wrap Grids */}
+      <div className="space-y-2.5">
+        {renderFlowSection('Expenses', 'expense', expenseParents, 'No expense categories')}
+        {renderFlowSection('Income', 'income', incomeParents, 'No income categories')}
+        {(includeExcluded || includeUncategorized) &&
+          renderFlowSection(
+            includeExcluded ? 'Excluded & Other' : 'Other',
+            'excluded',
+            includeExcluded ? excludedParents : [],
+            'No other categories',
+            includeUncategorized ? (
+              <div>
                 <button
                   type="button"
                   onClick={() => toggleSingleCategory(UNCATEGORIZED_FILTER_ID)}
-                  className={filterButtonClass(isUncategorizedSelected ? 'selected' : 'unselected')}
+                  className={`${filterButtonClass(
+                    isUncategorizedSelected ? 'selected' : 'unselected',
+                    false
+                  )} inline-flex items-center gap-1.5 text-left`}
                 >
-                  Uncategorized
+                  <span
+                    className={`w-2 h-2 rounded-xs shrink-0 ${
+                      isUncategorizedSelected ? '' : 'opacity-45'
+                    }`}
+                    style={{ backgroundColor: EXCLUDED_DOT_COLOR }}
+                  />
+                  <span>Uncategorized</span>
                 </button>
               </div>
-            )}
-          </div>
-        </div>
+            ) : undefined
+          )}
       </div>
     </div>
   );

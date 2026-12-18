@@ -1,8 +1,11 @@
 import { useMemo, useState } from 'react';
 import {
+  Check,
   Cloud,
   Download,
   FileCode2,
+  FolderOpen,
+  HardDrive,
   History,
   LogOut,
   RefreshCw,
@@ -11,18 +14,28 @@ import {
   X,
 } from 'lucide-react';
 import { DriveFileMeta, LedgerDocument } from '../types/finance';
-import { isBackupLedgerFilename } from '../services/drive';
+import { DEFAULT_LEDGER_FILENAME, isBackupLedgerFilename } from '../services/drive';
+import { canUseNativeSavePicker } from '../services/localFile';
 
 interface DriveSyncModalProps {
   open: boolean;
+  isSignedIn: boolean;
   userEmail: string | null;
   userName: string | null;
   driveFile: DriveFileMeta | null;
   driveVersions: DriveFileMeta[];
   hasUnsavedChanges: boolean;
   isSyncing: boolean;
+  localFileName: string | null;
+  localFileSavedAt: string | null;
+  hasLocalFileHandle: boolean;
+  hasUnsavedLocalChanges: boolean;
+  isFileBusy: boolean;
   ledger: LedgerDocument;
   onClose: () => void;
+  onLoadFromFile: () => void;
+  onSaveToFile: (customFileName?: string, forceSaveAs?: boolean) => void;
+  onSignIn: () => void;
   onRequestSaveToDrive: () => void;
   onReloadFromDrive: () => void;
   onRestoreVersion: (file: DriveFileMeta) => void;
@@ -41,14 +54,23 @@ function formatFileSize(sizeStr?: string): string | null {
 
 export function DriveSyncModal({
   open,
+  isSignedIn,
   userEmail,
   userName,
   driveFile,
   driveVersions,
   hasUnsavedChanges,
   isSyncing,
+  localFileName,
+  localFileSavedAt,
+  hasLocalFileHandle,
+  hasUnsavedLocalChanges,
+  isFileBusy,
   ledger,
   onClose,
+  onLoadFromFile,
+  onSaveToFile,
+  onSignIn,
   onRequestSaveToDrive,
   onReloadFromDrive,
   onRestoreVersion,
@@ -56,6 +78,8 @@ export function DriveSyncModal({
   onSignOut,
 }: DriveSyncModalProps) {
   const [showRawJson, setShowRawJson] = useState(false);
+  const [saveAsOpen, setSaveAsOpen] = useState(false);
+  const [customSaveName, setCustomSaveName] = useState('');
 
   const previewJson = useMemo(() => {
     if (!open || !showRawJson) return '';
@@ -78,15 +102,23 @@ export function DriveSyncModal({
 
   if (!open) return null;
 
-  const handleDownloadBackup = () => {
-    const json = JSON.stringify(ledger, null, 2);
-    const blob = new Blob([json], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = driveFile?.name || 'cashflow-ledger.json';
-    a.click();
-    URL.revokeObjectURL(url);
+  const nativeSaveSupported = canUseNativeSavePicker();
+  const activeSuggestedName = localFileName || driveFile?.name || DEFAULT_LEDGER_FILENAME;
+
+  const handleSaveAsClick = () => {
+    if (nativeSaveSupported) {
+      onSaveToFile(activeSuggestedName, true);
+      return;
+    }
+    setCustomSaveName(activeSuggestedName);
+    setSaveAsOpen((prev) => !prev);
+  };
+
+  const handleConfirmSaveAs = (e: React.FormEvent) => {
+    e.preventDefault();
+    const targetName = customSaveName.trim() || activeSuggestedName;
+    setSaveAsOpen(false);
+    onSaveToFile(targetName, true);
   };
 
   return (
@@ -103,11 +135,12 @@ export function DriveSyncModal({
               id="drive-sync-title"
               className="font-display font-semibold text-base text-slate-900 dark:text-slate-100"
             >
-              Google Drive &amp; Session Settings
+              Data Storage &amp; Settings
             </h2>
             <p className="text-[11px] text-slate-500 dark:text-slate-400">
-              {userName ? `${userName} · ` : ''}
-              {userEmail ?? 'Signed in'}
+              {isSignedIn
+                ? `${userName ? `${userName} · ` : ''}${userEmail ?? 'Signed in to Google'}`
+                : 'Local file mode · Google Drive optional'}
             </p>
           </div>
           <button
@@ -121,26 +154,32 @@ export function DriveSyncModal({
         </div>
 
         <div className="flex-1 overflow-y-auto p-4 space-y-3.5 thin-scrollbar">
-          {/* Drive File Status */}
+          {/* Local File Storage Card */}
           <div className="bg-slate-50 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-800 rounded-xl p-3.5 space-y-2.5">
             <div className="flex items-start justify-between gap-3">
-              <div className="flex items-start gap-3">
-                <div className="w-9 h-9 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-300 flex items-center justify-center shrink-0">
-                  <Cloud className="w-4 h-4" />
+              <div className="flex items-start gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                  <HardDrive className="w-4 h-4" />
                 </div>
-                <div>
-                  <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                    {driveFile ? driveFile.name : 'cashflow-ledger.json (Not yet saved to Drive)'}
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                    {localFileName ? `Local File: ${localFileName}` : 'Local File Storage (.json)'}
                   </p>
                   <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                    {driveFile?.modifiedTime
-                      ? `Last saved: ${new Date(driveFile.modifiedTime).toLocaleString()} · Keeps last 3 versions`
-                      : 'Lives in browser memory until you save to your Google Drive (keeps last 3 versions)'}
+                    {localFileSavedAt
+                      ? `Last saved locally: ${new Date(localFileSavedAt).toLocaleString()}${
+                          hasLocalFileHandle ? ' · Linked file handle' : ''
+                        }`
+                      : localFileName
+                      ? hasLocalFileHandle
+                        ? 'Opened via file selector · Saving updates this file directly'
+                        : 'Loaded from local file'
+                      : 'Open or save your entire ledger (transactions, categories & rules) to a JSON file'}
                   </p>
                 </div>
               </div>
-              {hasUnsavedChanges && (
-                <span className="text-xs font-medium text-amber-700 dark:text-amber-400 whitespace-nowrap">
+              {hasUnsavedLocalChanges && (
+                <span className="text-xs font-medium text-amber-700 dark:text-amber-400 whitespace-nowrap shrink-0">
                   Unsaved changes
                 </span>
               )}
@@ -149,39 +188,150 @@ export function DriveSyncModal({
             <div className="flex flex-wrap gap-2 pt-1">
               <button
                 type="button"
-                disabled={isSyncing}
-                onClick={onRequestSaveToDrive}
-                className="min-h-[42px] px-4 py-2 rounded-xl text-xs font-medium bg-blue-600 hover:bg-blue-700 dark:bg-blue-600 dark:hover:bg-blue-500 text-white inline-flex items-center gap-1.5 disabled:opacity-50 transition-colors"
+                disabled={isFileBusy || isSyncing}
+                onClick={onLoadFromFile}
+                className="min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-medium bg-white dark:bg-[#1B2329] border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 disabled:opacity-50 transition-colors"
               >
-                <Save className="w-3.5 h-3.5" />
-                {driveFile ? 'Save Changes to Google Drive' : 'Create File in Google Drive'}
+                <FolderOpen className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                Load from File…
               </button>
-
-              {driveFile && (
-                <button
-                  type="button"
-                  disabled={isSyncing}
-                  onClick={onReloadFromDrive}
-                  className="min-h-[42px] px-3.5 py-2 rounded-xl text-xs font-medium bg-white dark:bg-[#1B2329] border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 disabled:opacity-50 transition-colors"
-                >
-                  <RefreshCw className="w-3.5 h-3.5" />
-                  Reload from Drive
-                </button>
-              )}
 
               <button
                 type="button"
-                onClick={handleDownloadBackup}
-                className="min-h-[42px] px-3.5 py-2 rounded-xl text-xs font-medium bg-white dark:bg-[#1B2329] border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 transition-colors"
+                disabled={isFileBusy || isSyncing}
+                onClick={() => onSaveToFile(activeSuggestedName, false)}
+                className="min-h-[40px] px-4 py-2 rounded-xl text-xs font-medium bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-slate-200 text-white dark:text-slate-950 inline-flex items-center gap-1.5 disabled:opacity-50 transition-colors"
+              >
+                <Save className="w-3.5 h-3.5" />
+                {hasLocalFileHandle ? 'Save to File' : 'Save to File…'}
+              </button>
+
+              <button
+                type="button"
+                disabled={isFileBusy || isSyncing}
+                onClick={handleSaveAsClick}
+                className="min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-medium bg-white dark:bg-[#1B2329] border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 disabled:opacity-50 transition-colors"
               >
                 <Download className="w-3.5 h-3.5" />
-                Download JSON
+                Save As…
               </button>
             </div>
+
+            {saveAsOpen && !nativeSaveSupported && (
+              <form
+                onSubmit={handleConfirmSaveAs}
+                className="pt-2 border-t border-slate-200/80 dark:border-slate-800 flex flex-wrap items-center gap-2"
+              >
+                <input
+                  type="text"
+                  autoFocus
+                  value={customSaveName}
+                  onChange={(e) => setCustomSaveName(e.target.value)}
+                  placeholder={DEFAULT_LEDGER_FILENAME}
+                  aria-label="Save file name"
+                  className="flex-1 min-w-[180px] min-h-[36px] bg-white dark:bg-[#161D22] border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-1.5 text-xs font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600/30"
+                />
+                <button
+                  type="submit"
+                  className="min-h-[36px] px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium inline-flex items-center gap-1.5 transition-colors"
+                >
+                  <Check className="w-3.5 h-3.5" />
+                  Save File
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSaveAsOpen(false)}
+                  className="min-h-[36px] px-2.5 py-1.5 rounded-xl text-xs font-medium text-slate-500 hover:bg-slate-200/60 dark:hover:bg-slate-800 transition-colors"
+                >
+                  Cancel
+                </button>
+              </form>
+            )}
+          </div>
+
+          {/* Google Drive File Status */}
+          <div className="bg-slate-50 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-800 rounded-xl p-3.5 space-y-2.5">
+            {isSignedIn ? (
+              <>
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-start gap-3">
+                    <div className="w-9 h-9 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-300 flex items-center justify-center shrink-0">
+                      <Cloud className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                        {driveFile ? driveFile.name : 'cashflow-ledger.json (Not yet saved to Drive)'}
+                      </p>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                        {driveFile?.modifiedTime
+                          ? `Last saved to Drive: ${new Date(driveFile.modifiedTime).toLocaleString()} · Keeps last 3 versions`
+                          : 'Sign-in active · Save to store a copy in your Google Drive (keeps last 3 versions)'}
+                      </p>
+                    </div>
+                  </div>
+                  {hasUnsavedChanges && (
+                    <span className="text-xs font-medium text-amber-700 dark:text-amber-400 whitespace-nowrap">
+                      Unsaved to Drive
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap gap-2 pt-1">
+                  <button
+                    type="button"
+                    disabled={isSyncing || isFileBusy}
+                    onClick={onRequestSaveToDrive}
+                    className="min-h-[40px] px-4 py-2 rounded-xl text-xs font-medium bg-blue-600 hover:bg-blue-700 dark:bg-blue-600 dark:hover:bg-blue-500 text-white inline-flex items-center gap-1.5 disabled:opacity-50 transition-colors"
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    {driveFile ? 'Save Changes to Google Drive' : 'Create File in Google Drive'}
+                  </button>
+
+                  {driveFile && (
+                    <button
+                      type="button"
+                      disabled={isSyncing || isFileBusy}
+                      onClick={onReloadFromDrive}
+                      className="min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-medium bg-white dark:bg-[#1B2329] border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 disabled:opacity-50 transition-colors"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      Reload from Drive
+                    </button>
+                  )}
+                </div>
+              </>
+            ) : (
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-start gap-3">
+                  <div className="w-9 h-9 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-300 flex items-center justify-center shrink-0">
+                    <Cloud className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                      Google Drive Cloud Sync
+                    </p>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                      Optionally sign in with Google to sync and back up versions to your Drive
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onSignIn();
+                  }}
+                  className="min-h-[38px] px-4 py-2 rounded-xl text-xs font-medium bg-blue-600 hover:bg-blue-700 text-white inline-flex items-center justify-center gap-1.5 transition-colors shrink-0"
+                >
+                  <Cloud className="w-3.5 h-3.5" />
+                  Sign in with Google
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Saved Version History (Last 3) */}
-          {driveVersions.length > 0 && (
+          {isSignedIn && driveVersions.length > 0 && (
             <div className="bg-slate-50 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-800 rounded-xl p-3.5 space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-200">
@@ -281,14 +431,20 @@ export function DriveSyncModal({
 
         {/* Footer */}
         <div className="px-6 py-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/40 flex items-center justify-between gap-3 shrink-0 pb-safe">
-          <button
-            type="button"
-            onClick={onSignOut}
-            className="min-h-[42px] px-4 py-2 rounded-xl text-xs font-medium text-red-700 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 inline-flex items-center gap-1.5 transition-colors"
-          >
-            <LogOut className="w-3.5 h-3.5" />
-            Sign out &amp; clear memory
-          </button>
+          {isSignedIn ? (
+            <button
+              type="button"
+              onClick={onSignOut}
+              className="min-h-[42px] px-4 py-2 rounded-xl text-xs font-medium text-red-700 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 inline-flex items-center gap-1.5 transition-colors"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              Sign out &amp; clear memory
+            </button>
+          ) : (
+            <span className="text-xs text-slate-500 dark:text-slate-400">
+              {ledger.transactions.length.toLocaleString()} transactions in memory
+            </span>
+          )}
           <button
             type="button"
             onClick={onClose}

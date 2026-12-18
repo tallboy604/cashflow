@@ -1,16 +1,21 @@
 import { useMemo, useState } from 'react';
 import { Check, Copy, Download, Search, Upload } from 'lucide-react';
-import { Category, DrillDownContext, Transaction } from '../types/finance';
+import { AccountType, Category, DrillDownContext, Transaction } from '../types/finance';
 import {
+  ACCOUNT_TYPE_OPTIONS,
   formatCurrency,
   FULL_MONTH_NAMES,
+  getAccountTypeLabel,
   MONTH_NAMES,
 } from '../utils/defaults';
+import { exportCashflowByAccountPdf } from '../utils/reportPdfExport';
+import { AccountMonthlyBarChart, renderAccountTypeIcon } from './AccountMonthlyBarChart';
 
 interface AccountSummaryViewProps {
   yearTransactions: Transaction[];
   allAccounts: string[];
   closedAccounts?: string[];
+  accountTypes?: Record<string, AccountType>;
   categories?: Category[];
   hasTransactions: boolean;
   availableYears: number[];
@@ -38,6 +43,7 @@ export function AccountSummaryView({
   yearTransactions,
   allAccounts,
   closedAccounts = [],
+  accountTypes = {},
   categories = [],
   hasTransactions,
   availableYears,
@@ -49,6 +55,7 @@ export function AccountSummaryView({
   hideTitle = false,
 }: AccountSummaryViewProps) {
   const [search, setSearch] = useState('');
+  const [typeFilter, setTypeFilter] = useState<'all' | 'unassigned' | AccountType>('all');
   const [hideInactive, setHideInactive] = useState(true);
   const [copiedTsv, setCopiedTsv] = useState(false);
 
@@ -175,9 +182,12 @@ export function AccountSummaryView({
     return accountRows.filter((row) => {
       if (hideInactive && row.txCount === 0) return false;
       if (q && !row.account.toLowerCase().includes(q)) return false;
+      const acctType = accountTypes[row.account] ?? null;
+      if (typeFilter === 'unassigned' && acctType !== null) return false;
+      if (typeFilter !== 'all' && typeFilter !== 'unassigned' && acctType !== typeFilter) return false;
       return true;
     });
-  }, [accountRows, search, hideInactive]);
+  }, [accountRows, search, hideInactive, typeFilter, accountTypes]);
 
   const openAccountDrillDown = (account: string, monthIdx: number | null) => {
     const periodLabel =
@@ -282,6 +292,24 @@ export function AccountSummaryView({
     URL.revokeObjectURL(url);
   };
 
+  const handleExportPdf = () => {
+    exportCashflowByAccountPdf({
+      year: selectedYear,
+      currency,
+      accountRows: visibleRows,
+      monthTotals,
+      monthCredits,
+      monthDebits,
+      monthCounts,
+      grandTotal,
+      totalInflows,
+      totalOutflows,
+      totalTxCount: yearTransactions.length,
+      hideInactive,
+      searchQuery: search,
+    });
+  };
+
   if (!hasTransactions) {
     return (
       <div className="space-y-6">
@@ -372,6 +400,15 @@ export function AccountSummaryView({
             <Download className="w-3.5 h-3.5" />
             Export CSV
           </button>
+
+          <button
+            type="button"
+            onClick={handleExportPdf}
+            className="min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-medium bg-white dark:bg-[#161D22] border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer shadow-2xs"
+          >
+            <Download className="w-3.5 h-3.5" />
+            Export PDF
+          </button>
         </div>
       </div>
 
@@ -449,6 +486,23 @@ export function AccountSummaryView({
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
+            <select
+              aria-label="Filter by account type"
+              value={typeFilter}
+              onChange={(e) =>
+                setTypeFilter(e.target.value as 'all' | 'unassigned' | AccountType)
+              }
+              className="min-h-[32px] px-2.5 py-1 bg-slate-50 dark:bg-[#1B2329] border border-slate-200 dark:border-slate-700 rounded-lg text-xs text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-600/30"
+            >
+              <option value="all">All types</option>
+              {ACCOUNT_TYPE_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+              <option value="unassigned">Unassigned</option>
+            </select>
+
             <div className="relative">
               <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
@@ -526,7 +580,8 @@ export function AccountSummaryView({
                           className="text-left min-w-0 flex-1 group"
                         >
                           <div className="flex items-center gap-1.5">
-                            <p className="font-medium text-slate-900 dark:text-slate-100 group-hover:text-blue-600 dark:group-hover:text-blue-400 truncate max-w-[136px]">
+                            {renderAccountTypeIcon(accountTypes[row.account], 'w-3.5 h-3.5 shrink-0')}
+                            <p className="font-medium text-slate-900 dark:text-slate-100 group-hover:text-blue-600 dark:group-hover:text-blue-400 truncate max-w-[126px]">
                               {row.account}
                             </p>
                             {closedAccounts.includes(row.account) && (
@@ -535,6 +590,11 @@ export function AccountSummaryView({
                               </span>
                             )}
                           </div>
+                          {getAccountTypeLabel(accountTypes[row.account]) && (
+                            <p className="text-[10px] text-slate-400 dark:text-slate-500 truncate mt-0.5 pl-5">
+                              {getAccountTypeLabel(accountTypes[row.account])}
+                            </p>
+                          )}
                         </button>
 
                         {row.txCount > 0 && (
@@ -776,6 +836,16 @@ export function AccountSummaryView({
           </table>
         </div>
       </div>
+
+      {/* Per-Account Credit vs Debit Monthly Bar Charts */}
+      <AccountMonthlyBarChart
+        year={selectedYear}
+        rows={visibleRows}
+        closedAccounts={closedAccounts}
+        accountTypes={accountTypes}
+        currency={currency}
+        onSelectAccountMonth={openAccountDrillDown}
+      />
     </div>
   );
 }

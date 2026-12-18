@@ -19,7 +19,8 @@ import {
   FULL_MONTH_NAMES,
   MONTH_NAMES,
 } from '../utils/defaults';
-import { CumulativeCategoryChart } from './CumulativeCategoryChart';
+import { exportCashflowByCategoryPdf } from '../utils/reportPdfExport';
+import { TopCategoryMonthlyBarChart } from './TopCategoryMonthlyBarChart';
 
 interface CashflowMatrixViewProps {
   yearTransactions: Transaction[];
@@ -181,6 +182,35 @@ export function CashflowMatrixView({
     URL.revokeObjectURL(url);
   };
 
+  const handleExportPdf = () => {
+    const visibleInc = displayedIncomeRows.filter(
+      (r) => !(r.isChild && r.parentId && !expandedParents.has(r.parentId))
+    );
+    const visibleExp = displayedExpenseRows.filter(
+      (r) => !(r.isChild && r.parentId && !expandedParents.has(r.parentId))
+    );
+    const collapsedSubcategoryCount =
+      displayedIncomeRows.length -
+      visibleInc.length +
+      (displayedExpenseRows.length - visibleExp.length);
+
+    exportCashflowByCategoryPdf({
+      year: activeYear,
+      currency,
+      displayedIncomeRows: visibleInc,
+      displayedExpenseRows: visibleExp,
+      incomeMonthTotals,
+      expenseMonthTotals,
+      netMonthTotals,
+      totalIncome,
+      totalExpenses,
+      netCashflow,
+      activeMonthCount,
+      hideInactive: hideInactiveCategories,
+      collapsedSubcategoryCount,
+    });
+  };
+
   const fmt = (amount: number, showPlus = false) =>
     formatCurrency(amount, currency, { wholeDollars: true, showPlus });
 
@@ -326,6 +356,15 @@ export function CashflowMatrixView({
           >
             <Download className="w-3.5 h-3.5" />
             Export CSV
+          </button>
+
+          <button
+            type="button"
+            onClick={handleExportPdf}
+            className="min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-medium bg-white dark:bg-[#161D22] border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer shadow-2xs"
+          >
+            <Download className="w-3.5 h-3.5" />
+            Export PDF
           </button>
         </div>
       </div>
@@ -698,8 +737,8 @@ export function CashflowMatrixView({
         </div>
       </div>
 
-      {/* Cumulative Category Totals Line Chart */}
-      <CumulativeCategoryChart
+      {/* Top-Level Categories Monthly Bar Chart */}
+      <TopCategoryMonthlyBarChart
         year={activeYear}
         incomeRows={displayedIncomeRows}
         expenseRows={displayedExpenseRows}

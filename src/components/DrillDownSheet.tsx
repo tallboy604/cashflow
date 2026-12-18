@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, Pencil, X } from 'lucide-react';
 import { Category, DrillDownContext, Transaction } from '../types/finance';
-import { formatCurrency, getCategoryDisplayName } from '../utils/defaults';
+import { formatCurrency } from '../utils/defaults';
 import { CategorySelect } from './CategorySelect';
 
 interface DrillDownSheetProps {
@@ -115,20 +115,15 @@ export function DrillDownSheet({
                     <p className="text-sm font-medium text-slate-900 dark:text-slate-100 truncate">
                       {tx.description}
                     </p>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-1.5">
+                    {tx.notes && (
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 italic break-words mt-0.5">
+                        {tx.notes}
+                      </p>
+                    )}
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-1.5 mt-0.5">
                       <span className="font-mono tabular-nums">{tx.date}</span>
                       <span>·</span>
                       <span className="text-blue-700 dark:text-blue-300 font-medium">{tx.account}</span>
-                      <span>·</span>
-                      <span
-                        className={
-                          !tx.categoryId
-                            ? 'text-orange-600 dark:text-orange-400 font-semibold'
-                            : undefined
-                        }
-                      >
-                        {getCategoryDisplayName(tx.categoryId, categories)}
-                      </span>
                     </p>
                   </div>
                   <div className="flex items-center gap-1 shrink-0">
@@ -151,7 +146,7 @@ export function DrillDownSheet({
                     </button>
                   </div>
                 </div>
-                <div className="flex items-center justify-between gap-2">
+                <div>
                   <CategorySelect
                     categories={categories}
                     value={tx.categoryId}
@@ -160,11 +155,6 @@ export function DrillDownSheet({
                     className="text-xs py-1 max-w-[240px]"
                     ariaLabel={`Recategorize ${tx.description}`}
                   />
-                  {tx.notes && (
-                    <span className="text-[11px] text-slate-400 truncate max-w-[180px]">
-                      {tx.notes}
-                    </span>
-                  )}
                 </div>
               </div>
             ))

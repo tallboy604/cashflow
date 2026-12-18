@@ -80,16 +80,16 @@ export function AnnualOverviewFilterButtons({
   }
 
   return (
-    <div className="bg-white dark:bg-[#161D22] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+    <div className="bg-slate-50/60 dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
       {/* Collapsible Header Bar */}
-      <div className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+      <div className="px-3 py-2 flex flex-wrap items-center justify-between gap-2">
         <button
           type="button"
           onClick={() => setIsExpanded((prev) => !prev)}
           aria-expanded={isExpanded}
           className="inline-flex items-center gap-2 text-left group cursor-pointer"
         >
-          <span className="w-6 h-6 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center group-hover:bg-slate-200 dark:group-hover:bg-slate-700 transition-colors">
+          <span className="w-6 h-6 rounded-lg bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 text-slate-600 dark:text-slate-300 flex items-center justify-center group-hover:bg-slate-100 dark:group-hover:bg-slate-700 transition-colors">
             <SlidersHorizontal className="w-3.5 h-3.5" />
           </span>
           <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
@@ -133,7 +133,7 @@ export function AnnualOverviewFilterButtons({
 
       {/* Expandable Filter Content */}
       {isExpanded && (
-        <div className="px-3.5 pb-3.5 pt-2.5 border-t border-slate-100 dark:border-slate-800/80 space-y-3.5">
+        <div className="px-3 pb-3 pt-2.5 border-t border-slate-200/80 dark:border-slate-800 space-y-3 bg-white dark:bg-[#161D22]">
           {/* Month Filter Section */}
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-center justify-between gap-2">

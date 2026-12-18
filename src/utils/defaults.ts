@@ -1,4 +1,4 @@
-import { CategorizationRule, Category, LedgerDocument } from '../types/finance';
+import { AccountType, CategorizationRule, Category, LedgerDocument } from '../types/finance';
 
 export const DEFAULT_CATEGORIES: Category[] = [
   { id: 'hb_cat_9', name: 'Utilities', type: 'expense', parentId: null, sortOrder: 1 },
@@ -311,7 +311,36 @@ export function createEmptyLedger(currency = 'CAD'): LedgerDocument {
     rules: DEFAULT_RULES.map((r) => ({ ...r })),
     transactions: [],
     closedAccounts: [],
+    accountTypes: {},
   };
+}
+
+export const ACCOUNT_TYPE_OPTIONS: { value: AccountType; label: string }[] = [
+  { value: 'cash', label: 'Physical Cash' },
+  { value: 'chequing_savings', label: 'Chequing/Savings' },
+  { value: 'credit', label: 'Credit' },
+  { value: 'investment', label: 'Investment' },
+];
+
+export const ACCOUNT_TYPE_LABELS: Record<AccountType, string> = {
+  cash: 'Physical Cash',
+  chequing_savings: 'Chequing/Savings',
+  credit: 'Credit',
+  investment: 'Investment',
+};
+
+export function isAccountType(val: unknown): val is AccountType {
+  return (
+    val === 'cash' ||
+    val === 'chequing_savings' ||
+    val === 'credit' ||
+    val === 'investment'
+  );
+}
+
+export function getAccountTypeLabel(type?: AccountType | null): string | null {
+  if (!type) return null;
+  return ACCOUNT_TYPE_LABELS[type] ?? null;
 }
 
 export const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];

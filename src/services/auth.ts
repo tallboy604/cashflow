@@ -13,7 +13,7 @@ declare global {
             client_id: string;
             scope: string;
             callback: (response: TokenResponse) => void;
-            error_callback?: (error: unknown) => void;
+            error_callback?: (error: { type?: string; message?: string }) => void;
             prompt?: string;
           }) => TokenClient;
           revoke?: (token: string, done: () => void) => void;
@@ -51,16 +51,21 @@ const AUTH_SCOPES = [
   'openid',
 ].join(' ');
 
-const DEFAULT_CLIENT_ID = '511529961577-vjo09gv6j7le36tau5sts59focv9me5g.apps.googleusercontent.com';
+export const DEFAULT_CLIENT_ID = '511529961577-vjo09gv6j7le36tau5sts59focv9me5g.apps.googleusercontent.com';
 const CUSTOM_CLIENT_ID_STORAGE_KEY = 'meridian_google_client_id';
 
+export function sanitizeClientId(raw?: string | null): string {
+  return (raw ?? '').trim().replace(/^["']|["']$/g, '');
+}
+
 export const GOOGLE_CLIENT_ID =
-  (typeof import.meta !== 'undefined' && import.meta.env?.VITE_GOOGLE_CLIENT_ID) || DEFAULT_CLIENT_ID;
+  sanitizeClientId(typeof import.meta !== 'undefined' ? import.meta.env?.VITE_GOOGLE_CLIENT_ID : '') ||
+  DEFAULT_CLIENT_ID;
 
 export function getCustomGoogleClientId(): string {
   if (typeof window === 'undefined') return '';
   try {
-    return window.localStorage.getItem(CUSTOM_CLIENT_ID_STORAGE_KEY)?.trim() || '';
+    return sanitizeClientId(window.localStorage.getItem(CUSTOM_CLIENT_ID_STORAGE_KEY));
   } catch {
     return '';
   }
@@ -69,7 +74,7 @@ export function getCustomGoogleClientId(): string {
 export function setCustomGoogleClientId(clientId: string) {
   if (typeof window === 'undefined') return;
   try {
-    const trimmed = clientId.trim();
+    const trimmed = sanitizeClientId(clientId);
     if (trimmed) {
       window.localStorage.setItem(CUSTOM_CLIENT_ID_STORAGE_KEY, trimmed);
     } else {
@@ -267,11 +272,19 @@ export const googleSignIn = async (): Promise<{ user: UserProfile; accessToken: 
             reject(err);
           }
         },
-        error_callback: () => {
+        error_callback: (gisError) => {
           const origin = typeof window !== 'undefined' ? window.location.origin : '';
+          if (gisError?.type === 'popup_failed_to_open') {
+            reject(
+              new Error(
+                `Google sign-in popup was blocked by your browser for origin "${origin}". Please allow pop-ups for this site and try again.`
+              )
+            );
+            return;
+          }
           reject(
             new Error(
-              `Google sign-in popup was closed, blocked, or rejected for origin "${origin}". If you see Error 400: origin_mismatch, add "${origin}" to Authorized JavaScript origins in Google Cloud Console or enter a custom Client ID.`
+              `Google sign-in popup was closed or rejected for origin "${origin}". If you saw "Error 400: origin_mismatch", add "${origin}" under Authorized JavaScript origins for Client ID "${activeClientId}" in Google Cloud Console.`
             )
           );
         },

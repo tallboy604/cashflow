@@ -2,7 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BarChart3,
   Cloud,
+  FolderOpen,
   FolderTree,
+  HardDrive,
   Landmark,
   ListFilter,
   Moon,
@@ -43,6 +45,15 @@ import {
   saveLedgerWithHistory,
 } from './services/drive';
 import {
+  canUseNativeOpenPicker,
+  LoadedLocalFileResult,
+  LocalFileHandle,
+  openLedgerWithNativePicker,
+  parseLedgerFromFile,
+  saveLedgerToLocalFile,
+} from './services/localFile';
+import {
+  AccountType,
   CategorizationRule,
   Category,
   DrillDownContext,
@@ -57,6 +68,7 @@ import {
   DEFAULT_CATEGORIES,
   DEFAULT_RULES,
   generateId,
+  getAccountTypeLabel,
 } from './utils/defaults';
 import { parseHomeBankXhbCategoriesAndRules } from './utils/homebank';
 import {
@@ -104,12 +116,19 @@ export default function App() {
   const ledgerRef = useRef<LedgerDocument>(ledger);
   ledgerRef.current = ledger;
   const savedLedgerRef = useRef<LedgerDocument | null>(null);
+  const savedLocalLedgerRef = useRef<LedgerDocument | null>(null);
+  const localFileInputRef = useRef<HTMLInputElement | null>(null);
   const [undoStack, setUndoStack] = useState<UndoEntry[]>([]);
   const undoStackRef = useRef<UndoEntry[]>([]);
   undoStackRef.current = undoStack;
   const [driveFile, setDriveFile] = useState<DriveFileMeta | null>(null);
   const [driveVersions, setDriveVersions] = useState<DriveFileMeta[]>([]);
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
+  const [localFileHandle, setLocalFileHandle] = useState<LocalFileHandle | null>(null);
+  const [localFileName, setLocalFileName] = useState<string | null>(null);
+  const [localFileSavedAt, setLocalFileSavedAt] = useState<string | null>(null);
+  const [hasUnsavedLocalChanges, setHasUnsavedLocalChanges] = useState(false);
+  const [isFileBusy, setIsFileBusy] = useState(false);
   const [isLoadingDrive, setIsLoadingDrive] = useState(false);
   const [isSavingDrive, setIsSavingDrive] = useState(false);
   const [saveDriveProgress, setSaveDriveProgress] = useState<DriveSaveProgress | null>(null);
@@ -134,14 +153,15 @@ export default function App() {
   // Warn user if closing/refreshing with unsaved in-memory changes
   useEffect(() => {
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
-      if (hasUnsavedChanges && !needsAuth) {
+      const hasPending = token ? hasUnsavedChanges : hasUnsavedLocalChanges;
+      if (hasPending && !needsAuth) {
         e.preventDefault();
         e.returnValue = '';
       }
     };
     window.addEventListener('beforeunload', onBeforeUnload);
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
-  }, [hasUnsavedChanges, needsAuth]);
+  }, [token, hasUnsavedChanges, hasUnsavedLocalChanges, needsAuth]);
 
   const showToast = useCallback((message: string, canUndo = false) => {
     if (toastTimerRef.current !== null) {
@@ -238,7 +258,7 @@ export default function App() {
       hasInitialLoadedRef.current = true;
       await loadFromDrive(result.accessToken);
     } catch (err) {
-      console.error('Sign-in failed:', err);
+      console.warn('Sign-in notice:', err);
       const msg =
         err instanceof Error
           ? err.message
@@ -246,8 +266,8 @@ export default function App() {
       setAuthNotice(msg);
       if (!needsAuth) {
         setDriveError(msg);
+        showToast(msg);
       }
-      showToast(msg);
     } finally {
       setIsLoggingIn(false);
     }
@@ -258,15 +278,20 @@ export default function App() {
     await logout();
     const empty = createEmptyLedger('CAD');
     savedLedgerRef.current = null;
+    savedLocalLedgerRef.current = null;
     ledgerRef.current = empty;
     undoStackRef.current = [];
     setUser(null);
     setToken(null);
     setDriveFile(null);
     setDriveVersions([]);
+    setLocalFileHandle(null);
+    setLocalFileName(null);
+    setLocalFileSavedAt(null);
     setLedger(empty);
     setUndoStack([]);
     setHasUnsavedChanges(false);
+    setHasUnsavedLocalChanges(false);
     setDriveModalOpen(false);
     setNeedsAuth(true);
   };
@@ -364,6 +389,157 @@ export default function App() {
     }
   };
 
+  const applyLoadedLocalFile = useCallback(
+    (result: LoadedLocalFileResult) => {
+      const wasInAuthGate = needsAuth;
+      if (!wasInAuthGate) {
+        const prev = ledgerRef.current;
+        const nextStack = [
+          ...undoStackRef.current.slice(-(MAX_UNDO_HISTORY - 1)),
+          { snapshot: prev, label: `Load ${result.fileName}` },
+        ];
+        undoStackRef.current = nextStack;
+        setUndoStack(nextStack);
+      } else {
+        undoStackRef.current = [];
+        setUndoStack([]);
+      }
+
+      ledgerRef.current = result.ledger;
+      setLedger(result.ledger);
+      setLocalFileHandle(result.fileHandle);
+      setLocalFileName(result.fileName);
+      setLocalFileSavedAt(null);
+      savedLocalLedgerRef.current = result.ledger;
+      setHasUnsavedLocalChanges(false);
+
+      if (!token) {
+        savedLedgerRef.current = result.ledger;
+        setHasUnsavedChanges(false);
+      } else {
+        setHasUnsavedChanges(result.ledger !== savedLedgerRef.current);
+      }
+
+      setAuthNotice(null);
+      setDriveError(null);
+      setDriveModalOpen(false);
+      setNeedsAuth(false);
+      showToast(
+        `Loaded ${result.fileName} (${result.ledger.transactions.length.toLocaleString()} tx)`,
+        !wasInAuthGate
+      );
+    },
+    [needsAuth, token, showToast]
+  );
+
+  const handleRequestLoadFromFile = useCallback(async () => {
+    if (canUseNativeOpenPicker()) {
+      setIsFileBusy(true);
+      setAuthNotice(null);
+      setDriveError(null);
+      try {
+        const result = await openLedgerWithNativePicker();
+        if (result) {
+          applyLoadedLocalFile(result);
+        }
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') {
+          return;
+        }
+        if (
+          err instanceof DOMException &&
+          (err.name === 'SecurityError' || err.name === 'NotAllowedError')
+        ) {
+          localFileInputRef.current?.click();
+          return;
+        }
+        const msg = err instanceof Error ? err.message : 'Unable to load the selected file.';
+        if (needsAuth) setAuthNotice(msg);
+        else {
+          setDriveError(msg);
+          showToast(msg);
+        }
+      } finally {
+        setIsFileBusy(false);
+      }
+      return;
+    }
+
+    localFileInputRef.current?.click();
+  }, [applyLoadedLocalFile, needsAuth, showToast]);
+
+  const handleLocalFileInputChange = useCallback(
+    async (e: React.ChangeEvent<HTMLInputElement>) => {
+      const file = e.target.files?.[0];
+      e.target.value = '';
+      if (!file) return;
+
+      setIsFileBusy(true);
+      setAuthNotice(null);
+      setDriveError(null);
+      try {
+        const parsed = await parseLedgerFromFile(file);
+        applyLoadedLocalFile({
+          ledger: parsed,
+          fileName: file.name,
+          fileHandle: null,
+        });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Unable to read the selected file.';
+        if (needsAuth) setAuthNotice(msg);
+        else {
+          setDriveError(msg);
+          showToast(msg);
+        }
+      } finally {
+        setIsFileBusy(false);
+      }
+    },
+    [applyLoadedLocalFile, needsAuth, showToast]
+  );
+
+  const handleSaveToLocalFile = useCallback(
+    async (customFileName?: string, forceSaveAs = false) => {
+      setIsFileBusy(true);
+      setDriveError(null);
+      try {
+        const snapshotToSave = ledgerRef.current;
+        const suggested =
+          customFileName || localFileName || driveFile?.name || DEFAULT_LEDGER_FILENAME;
+        const result = await saveLedgerToLocalFile(snapshotToSave, {
+          fileHandle: localFileHandle,
+          suggestedName: suggested,
+          forceSaveAs,
+        });
+        if (!result) return;
+
+        setLocalFileHandle(result.fileHandle);
+        setLocalFileName(result.fileName);
+        setLocalFileSavedAt(result.savedAt);
+        savedLocalLedgerRef.current = snapshotToSave;
+        setHasUnsavedLocalChanges(false);
+
+        if (!token) {
+          savedLedgerRef.current = snapshotToSave;
+          setHasUnsavedChanges(false);
+        }
+
+        showToast(
+          result.method === 'handle'
+            ? `Saved changes to ${result.fileName}`
+            : `Saved ${result.fileName}`
+        );
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Failed to save ledger to file.';
+        setDriveError(msg);
+        showToast(msg);
+      } finally {
+        setIsFileBusy(false);
+      }
+    },
+    [localFileHandle, localFileName, driveFile, token, showToast]
+  );
+
   // Ledger mutation helper (records undo snapshot)
   const updateLedger = useCallback(
     (updater: (prev: LedgerDocument) => LedgerDocument, label = 'Edit ledger') => {
@@ -383,6 +559,7 @@ export default function App() {
       setLedger(next);
       setUndoStack(nextStack);
       setHasUnsavedChanges(true);
+      setHasUnsavedLocalChanges(true);
     },
     []
   );
@@ -397,6 +574,7 @@ export default function App() {
     setUndoStack(nextStack);
     setLedger(entry.snapshot);
     setHasUnsavedChanges(entry.snapshot !== savedLedgerRef.current);
+    setHasUnsavedLocalChanges(entry.snapshot !== savedLocalLedgerRef.current);
     showToast(`Undid: ${entry.label}`);
   }, [showToast]);
 
@@ -887,9 +1065,22 @@ export default function App() {
           }
           return tx;
         });
+        const nextClosed = (prev.closedAccounts ?? []).map((a) =>
+          a === oldName ? trimmed : a
+        );
+        const dedupedClosed = Array.from(new Set(nextClosed));
+        const nextTypes: Record<string, AccountType> = { ...(prev.accountTypes ?? {}) };
+        if (nextTypes[oldName]) {
+          if (!nextTypes[trimmed]) {
+            nextTypes[trimmed] = nextTypes[oldName];
+          }
+          delete nextTypes[oldName];
+        }
         return {
           ...prev,
           transactions: nextTxs,
+          closedAccounts: dedupedClosed,
+          accountTypes: nextTypes,
         };
       },
       `Rename account "${oldName}" to "${trimmed}"`
@@ -922,6 +1113,38 @@ export default function App() {
   const closedAccountsList = useMemo(() => {
     return ledger.closedAccounts ?? [];
   }, [ledger.closedAccounts]);
+
+  const accountTypesMap = useMemo<Record<string, AccountType>>(() => {
+    return ledger.accountTypes ?? {};
+  }, [ledger.accountTypes]);
+
+  const handleSetAccountType = (account: string, type: AccountType | null) => {
+    const label = getAccountTypeLabel(type);
+    updateLedger(
+      (prev) => {
+        const nextTypes: Record<string, AccountType> = { ...(prev.accountTypes ?? {}) };
+        if (type) {
+          nextTypes[account] = type;
+        } else {
+          delete nextTypes[account];
+        }
+        return {
+          ...prev,
+          accountTypes: nextTypes,
+        };
+      },
+      label
+        ? `Set account "${account}" type to ${label}`
+        : `Clear account type for "${account}"`
+    );
+
+    showToast(
+      label
+        ? `Set "${account}" as ${label}`
+        : `Cleared type for "${account}"`,
+      true
+    );
+  };
 
   const handleToggleAccountClosed = (account: string) => {
     const isClosed = closedAccountsList.includes(account);
@@ -1080,22 +1303,6 @@ export default function App() {
       .sort((a, b) => b.date.localeCompare(a.date));
   }, [drillDown, ledger.transactions, ledger.categories, transactionsByYear]);
 
-  if (isCheckingAuth) {
-    return <AuthGate isCheckingAuth={isCheckingAuth} isSigningIn={isLoggingIn} notice={authNotice} onSignIn={handleLogin} onGetStarted={() => setNeedsAuth(false)} />;
-  }
-
-  if (needsAuth) {
-    return (
-      <AuthGate
-        isCheckingAuth={isCheckingAuth}
-        isSigningIn={isLoggingIn}
-        notice={authNotice}
-        onSignIn={handleLogin}
-        onGetStarted={() => setNeedsAuth(false)}
-      />
-    );
-  }
-
   const navItems: Array<{ id: NavTab; label: string; shortLabel: string; icon: typeof BarChart3 }> = [
     { id: 'report', label: 'Reports', shortLabel: 'Reports', icon: BarChart3 },
     { id: 'transactions', label: 'Transactions', shortLabel: 'Transactions', icon: ListFilter },
@@ -1103,7 +1310,27 @@ export default function App() {
   ];
 
   return (
-    <div className="min-h-screen bg-[#F6F8F9] dark:bg-[#0D1114] text-slate-900 dark:text-slate-100 flex">
+    <>
+      <input
+        ref={localFileInputRef}
+        type="file"
+        accept=".json,application/json"
+        className="hidden"
+        onChange={handleLocalFileInputChange}
+      />
+
+      {isCheckingAuth || needsAuth ? (
+        <AuthGate
+          isCheckingAuth={isCheckingAuth}
+          isSigningIn={isLoggingIn}
+          isLoadingFile={isFileBusy}
+          notice={authNotice}
+          onSignIn={handleLogin}
+          onLoadFromFile={handleRequestLoadFromFile}
+          onGetStarted={() => setNeedsAuth(false)}
+        />
+      ) : (
+        <div className="min-h-screen bg-[#F6F8F9] dark:bg-[#0D1114] text-slate-900 dark:text-slate-100 flex">
       {/* Desktop Sidebar Navigation (Material Navigation Rail / Drawer) */}
       <aside className="hidden lg:flex lg:flex-col lg:w-56 lg:fixed lg:inset-y-0 bg-white dark:bg-[#13191D] border-r border-slate-200 dark:border-slate-800 px-3 py-3.5 justify-between z-20">
         <div className="space-y-4">
@@ -1181,6 +1408,33 @@ export default function App() {
             )}
           </button>
 
+          <div className="grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              disabled={isFileBusy || isLoadingDrive || isSavingDrive}
+              onClick={handleRequestLoadFromFile}
+              title="Load ledger JSON from a file"
+              className="min-h-[34px] px-2.5 py-1.5 rounded-xl text-xs font-medium flex items-center justify-center gap-1.5 transition-colors border bg-slate-50 dark:bg-slate-900/50 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40"
+            >
+              <FolderOpen className="w-3.5 h-3.5 shrink-0" />
+              <span>Load File</span>
+            </button>
+            <button
+              type="button"
+              disabled={isFileBusy || isLoadingDrive || isSavingDrive}
+              onClick={() => handleSaveToLocalFile(undefined, false)}
+              title={localFileName ? `Save to ${localFileName}` : 'Save ledger to a file'}
+              className={`min-h-[34px] px-2.5 py-1.5 rounded-xl text-xs font-medium flex items-center justify-center gap-1.5 transition-colors border disabled:opacity-40 ${
+                !token && hasUnsavedLocalChanges
+                  ? 'bg-amber-50 dark:bg-amber-950/30 border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-300 hover:bg-amber-100/70'
+                  : 'bg-slate-50 dark:bg-slate-900/50 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+              }`}
+            >
+              <Save className="w-3.5 h-3.5 shrink-0" />
+              <span>Save File</span>
+            </button>
+          </div>
+
           {token ? (
             <>
               <button
@@ -1206,7 +1460,7 @@ export default function App() {
                   className="flex-1 min-h-[36px] px-2.5 py-1.5 rounded-xl text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2 truncate transition-colors"
                 >
                   <Cloud className="w-3.5 h-3.5 shrink-0" />
-                  <span className="truncate">{user?.email ?? 'Drive Settings'}</span>
+                  <span className="truncate">{user?.email ?? 'Data & Sync'}</span>
                 </button>
 
                 <button
@@ -1230,10 +1484,17 @@ export default function App() {
                 <Cloud className="w-3.5 h-3.5 shrink-0" />
                 <span>{isLoggingIn ? 'Connecting…' : 'Sign in with Google'}</span>
               </button>
-              <div className="flex items-center justify-between px-1 pt-0.5">
-                <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Guest mode
-                </span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setDriveModalOpen(true)}
+                  className="flex-1 min-h-[34px] px-2.5 py-1.5 rounded-xl text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2 truncate transition-colors"
+                >
+                  <HardDrive className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">
+                    {localFileName ?? 'File & Settings'}
+                  </span>
+                </button>
                 <button
                   type="button"
                   onClick={() => setIsDark((d) => !d)}
@@ -1307,22 +1568,36 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setDriveModalOpen(true)}
-                  aria-label="Drive and account settings"
+                  aria-label="File and Drive settings"
                   className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
                 >
                   <Cloud className="w-4 h-4" />
                 </button>
               </>
             ) : (
-              <button
-                type="button"
-                disabled={isLoggingIn}
-                onClick={handleLogin}
-                className="min-h-[36px] px-2.5 rounded-xl text-xs font-medium bg-blue-600 hover:bg-blue-700 text-white inline-flex items-center gap-1"
-              >
-                <Cloud className="w-3.5 h-3.5" />
-                <span>Sign In</span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => setDriveModalOpen(true)}
+                  aria-label="Local file load and save"
+                  className={`min-w-[38px] min-h-[38px] flex items-center justify-center rounded-xl ${
+                    hasUnsavedLocalChanges
+                      ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300'
+                      : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  <HardDrive className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  disabled={isLoggingIn}
+                  onClick={handleLogin}
+                  className="min-h-[36px] px-2.5 rounded-xl text-xs font-medium bg-blue-600 hover:bg-blue-700 text-white inline-flex items-center gap-1"
+                >
+                  <Cloud className="w-3.5 h-3.5" />
+                  <span>Sign In</span>
+                </button>
+              </>
             )}
             <button
               type="button"
@@ -1394,6 +1669,7 @@ export default function App() {
                   transactionsByYear={transactionsByYear}
                   allAccounts={ledgerAccounts}
                   closedAccounts={closedAccountsList}
+                  accountTypes={accountTypesMap}
                   hasTransactions={ledger.transactions.length > 0}
                   availableYears={availableYears}
                   selectedYear={activeReportYear}
@@ -1441,6 +1717,7 @@ export default function App() {
                   transactions={ledger.transactions}
                   allAccounts={ledgerAccounts}
                   closedAccounts={closedAccountsList}
+                  accountTypes={accountTypesMap}
                   currency={ledger.currency}
                   onAddCategory={handleAddCategory}
                   onUpdateCategory={handleUpdateCategory}
@@ -1453,6 +1730,7 @@ export default function App() {
                   onImportHomeBankFile={handleImportHomeBankFile}
                   onRestoreDefaults={handleRequestRestoreDefaults}
                   onRenameAccount={handleRenameAccount}
+                  onSetAccountType={handleSetAccountType}
                   onToggleAccountClosed={handleToggleAccountClosed}
                   onViewAccountTransactions={(account) => {
                     setActiveTab('transactions');
@@ -1556,14 +1834,23 @@ export default function App() {
 
       <DriveSyncModal
         open={driveModalOpen}
+        isSignedIn={Boolean(token)}
         userEmail={user?.email ?? null}
         userName={user?.displayName ?? null}
         driveFile={driveFile}
         driveVersions={driveVersions}
         hasUnsavedChanges={hasUnsavedChanges}
         isSyncing={isSavingDrive || isLoadingDrive}
+        localFileName={localFileName}
+        localFileSavedAt={localFileSavedAt}
+        hasLocalFileHandle={Boolean(localFileHandle)}
+        hasUnsavedLocalChanges={hasUnsavedLocalChanges}
+        isFileBusy={isFileBusy}
         ledger={ledger}
         onClose={() => setDriveModalOpen(false)}
+        onLoadFromFile={handleRequestLoadFromFile}
+        onSaveToFile={handleSaveToLocalFile}
+        onSignIn={handleLogin}
         onRequestSaveToDrive={() => {
           setDriveModalOpen(false);
           setConfirmSaveOpen(true);
@@ -1657,5 +1944,7 @@ export default function App() {
         </div>
       )}
     </div>
+      )}
+    </>
   );
 }

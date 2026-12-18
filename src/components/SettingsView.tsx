@@ -2,7 +2,9 @@ import React, { useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
+  Banknote,
   Check,
+  CreditCard,
   FolderPlus,
   Landmark,
   Pencil,
@@ -11,11 +13,12 @@ import {
   Search,
   Sparkles,
   Trash2,
+  TrendingUp,
   Upload,
   X,
 } from 'lucide-react';
-import { CategorizationRule, Category, FlowType, Transaction } from '../types/finance';
-import { formatCurrency, generateId } from '../utils/defaults';
+import { AccountType, CategorizationRule, Category, FlowType, Transaction } from '../types/finance';
+import { ACCOUNT_TYPE_OPTIONS, formatCurrency, generateId } from '../utils/defaults';
 import { RulesView } from './RulesView';
 
 export interface SettingsViewProps {
@@ -24,6 +27,7 @@ export interface SettingsViewProps {
   transactions: Transaction[];
   allAccounts: string[];
   closedAccounts?: string[];
+  accountTypes?: Record<string, AccountType>;
   currency: string;
   onAddCategory: (category: Category) => void;
   onUpdateCategory: (category: Category) => void;
@@ -36,6 +40,7 @@ export interface SettingsViewProps {
   onImportHomeBankFile: (file: File) => void;
   onRestoreDefaults: () => void;
   onRenameAccount: (oldName: string, newName: string) => void;
+  onSetAccountType?: (account: string, type: AccountType | null) => void;
   onToggleAccountClosed?: (account: string) => void;
   onViewAccountTransactions?: (account: string) => void;
   initialSubTab?: 'categories' | 'rules' | 'accounts';
@@ -49,6 +54,7 @@ export function SettingsView({
   transactions,
   allAccounts,
   closedAccounts = [],
+  accountTypes = {},
   currency,
   onAddCategory,
   onUpdateCategory,
@@ -61,6 +67,7 @@ export function SettingsView({
   onImportHomeBankFile,
   onRestoreDefaults,
   onRenameAccount,
+  onSetAccountType,
   onToggleAccountClosed,
   onViewAccountTransactions,
   initialSubTab = 'categories',
@@ -83,6 +90,7 @@ export function SettingsView({
 
   // Account management state
   const [accountSearch, setAccountSearch] = useState('');
+  const [accountTypeFilter, setAccountTypeFilter] = useState<'all' | 'unassigned' | AccountType>('all');
   const [editingAccountName, setEditingAccountName] = useState<string | null>(null);
   const [targetAccountName, setTargetAccountName] = useState('');
   const [newAccountInput, setNewAccountInput] = useState('');
@@ -190,9 +198,29 @@ export function SettingsView({
       return countB - countA || a.localeCompare(b);
     });
 
-    if (!query) return sorted;
-    return sorted.filter((a) => a.toLowerCase().includes(query));
-  }, [allAccounts, accountSearch, accountStats]);
+    return sorted.filter((a) => {
+      if (query && !a.toLowerCase().includes(query)) return false;
+      const t = accountTypes[a] ?? null;
+      if (accountTypeFilter === 'unassigned') return t === null;
+      if (accountTypeFilter !== 'all') return t === accountTypeFilter;
+      return true;
+    });
+  }, [allAccounts, accountSearch, accountStats, accountTypeFilter, accountTypes]);
+
+  const renderAccountIcon = (type?: AccountType) => {
+    switch (type) {
+      case 'cash':
+        return <Banknote className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />;
+      case 'chequing_savings':
+        return <Landmark className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />;
+      case 'credit':
+        return <CreditCard className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />;
+      case 'investment':
+        return <TrendingUp className="w-4 h-4 text-violet-600 dark:text-violet-400 shrink-0" />;
+      default:
+        return <Landmark className="w-4 h-4 text-slate-400 shrink-0" />;
+    }
+  };
 
   const parentCandidates = useMemo(
     () =>
@@ -614,12 +642,29 @@ export function SettingsView({
                 Manage Accounts
               </h2>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                Rename accounts to update all corresponding transactions in your ledger
+                Assign account types, rename accounts to update all transactions, or mark accounts as closed
               </p>
             </div>
 
-            <div className="flex items-center gap-2">
-              <div className="relative min-w-[180px]">
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                aria-label="Filter by account type"
+                value={accountTypeFilter}
+                onChange={(e) =>
+                  setAccountTypeFilter(e.target.value as 'all' | 'unassigned' | AccountType)
+                }
+                className="min-h-[34px] px-2.5 py-1.5 text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-600/30"
+              >
+                <option value="all">All types</option>
+                {ACCOUNT_TYPE_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+                <option value="unassigned">Unassigned</option>
+              </select>
+
+              <div className="relative min-w-[160px] flex-1 sm:flex-none">
                 <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="text"
@@ -637,7 +682,9 @@ export function SettingsView({
             <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
               {filteredAccounts.length === 0 ? (
                 <div className="py-8 text-center text-xs text-slate-400">
-                  {accountSearch ? 'No accounts match your filter.' : 'No accounts found in your ledger.'}
+                  {accountSearch || accountTypeFilter !== 'all'
+                    ? 'No accounts match your filter.'
+                    : 'No accounts found in your ledger.'}
                 </div>
               ) : (
                 filteredAccounts.map((account) => {
@@ -702,7 +749,7 @@ export function SettingsView({
                           </div>
                         ) : (
                           <div className="flex items-center gap-2">
-                            <Landmark className="w-4 h-4 text-slate-400 shrink-0" />
+                            {renderAccountIcon(accountTypes[account])}
                             <span className="font-semibold text-xs text-slate-900 dark:text-slate-100 truncate">
                               {account}
                             </span>
@@ -740,7 +787,28 @@ export function SettingsView({
                       </div>
 
                       {!isEditing && (
-                        <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
+                        <div className="flex flex-wrap items-center gap-2 shrink-0 self-end sm:self-center">
+                          {onSetAccountType && (
+                            <select
+                              aria-label={`Account type for ${account}`}
+                              value={accountTypes[account] ?? ''}
+                              onChange={(e) =>
+                                onSetAccountType(
+                                  account,
+                                  e.target.value ? (e.target.value as AccountType) : null
+                                )
+                              }
+                              className="min-h-[34px] px-2.5 py-1.5 rounded-xl text-xs font-medium bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-600/30 cursor-pointer"
+                            >
+                              <option value="">Type: Unassigned</option>
+                              {ACCOUNT_TYPE_OPTIONS.map((opt) => (
+                                <option key={opt.value} value={opt.value}>
+                                  {opt.label}
+                                </option>
+                              ))}
+                            </select>
+                          )}
+
                           {onToggleAccountClosed && (
                             <button
                               type="button"

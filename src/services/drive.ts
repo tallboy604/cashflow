@@ -1,5 +1,5 @@
-import { DriveFileMeta, LedgerDocument } from '../types/finance';
-import { createEmptyLedger } from '../utils/defaults';
+import { AccountType, DriveFileMeta, LedgerDocument } from '../types/finance';
+import { createEmptyLedger, isAccountType } from '../utils/defaults';
 
 export const DEFAULT_LEDGER_FILENAME = 'cashflow-ledger.json';
 export const BACKUP_LEDGER_PREFIX = 'cashflow-ledger-backup-';
@@ -125,6 +125,17 @@ export function normalizeLedgerDocument(raw: unknown): LedgerDocument {
     rules: Array.isArray(obj.rules) ? obj.rules : fallback.rules,
     transactions: Array.isArray(obj.transactions) ? obj.transactions : [],
     closedAccounts: Array.isArray(obj.closedAccounts) ? obj.closedAccounts : [],
+    accountTypes: (() => {
+      const normalized: Record<string, AccountType> = {};
+      if (obj.accountTypes && typeof obj.accountTypes === 'object' && !Array.isArray(obj.accountTypes)) {
+        for (const [acct, rawType] of Object.entries(obj.accountTypes)) {
+          if (acct && isAccountType(rawType)) {
+            normalized[acct] = rawType;
+          }
+        }
+      }
+      return normalized;
+    })(),
   };
 }
 
