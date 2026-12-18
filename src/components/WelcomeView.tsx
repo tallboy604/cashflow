@@ -106,7 +106,7 @@ export function WelcomeView({
         <div className="max-w-6xl mx-auto px-4 sm:px-8 h-14 flex items-center justify-between gap-8">
           <div className="flex items-center gap-2.5 shrink-0">
             <img
-              src="/assets/clear-cashflow-logo.png"
+              src={`${import.meta.env.BASE_URL}assets/clear-cashflow-logo.png`}
               alt="Clear Cashflow logo"
               referrerPolicy="no-referrer"
               className="w-8 h-8 object-contain shrink-0"

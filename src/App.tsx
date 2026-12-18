@@ -1262,7 +1262,7 @@ export default function App() {
         <div className="space-y-4">
           <div className="px-1.5 flex items-center gap-2.5">
             <img
-              src="/assets/clear-cashflow-logo.png"
+              src={`${import.meta.env.BASE_URL}assets/clear-cashflow-logo.png`}
               alt="Clear Cashflow logo"
               referrerPolicy="no-referrer"
               className="w-8 h-8 object-contain shrink-0"
@@ -1393,7 +1393,7 @@ export default function App() {
         <header className="lg:hidden sticky top-0 z-30 h-12 px-3 bg-white/90 dark:bg-[#13191D]/90 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <img
-              src="/assets/clear-cashflow-logo.png"
+              src={`${import.meta.env.BASE_URL}assets/clear-cashflow-logo.png`}
               alt="Clear Cashflow logo"
               referrerPolicy="no-referrer"
               className="w-7 h-7 object-contain shrink-0"

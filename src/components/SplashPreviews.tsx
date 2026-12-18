@@ -25,7 +25,7 @@ function PreviewChrome({
       <div className="px-4 py-2.5 bg-slate-50 dark:bg-slate-900/70 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 min-w-0">
           <img
-            src="/assets/clear-cashflow-logo.png"
+            src={`${import.meta.env.BASE_URL}assets/clear-cashflow-logo.png`}
             alt=""
             referrerPolicy="no-referrer"
             className="w-5 h-5 object-contain shrink-0"
