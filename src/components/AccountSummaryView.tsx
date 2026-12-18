@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 import { Search, Upload } from 'lucide-react';
 import { AccountType, Category, DrillDownContext, Transaction } from '../types/finance';
 import {
@@ -40,6 +40,13 @@ interface AccountMatrixRow {
   inflows: number;
   outflows: number;
 }
+
+const ACCOUNT_TYPE_SORT_ORDER: Record<AccountType, number> = {
+  cash: 0,
+  chequing_savings: 1,
+  credit: 2,
+  investment: 3,
+};
 
 export function AccountSummaryView({
   yearTransactions,
@@ -155,9 +162,12 @@ export function AccountSummaryView({
     }
 
     const rows = Array.from(byAccount.values()).sort((a, b) => {
-      // Accounts with activity in selected year first, then alphabetical
-      if ((a.txCount > 0) !== (b.txCount > 0)) {
-        return a.txCount > 0 ? -1 : 1;
+      const typeA = accountTypes[a.account];
+      const typeB = accountTypes[b.account];
+      const rankA = typeA ? ACCOUNT_TYPE_SORT_ORDER[typeA] : 99;
+      const rankB = typeB ? ACCOUNT_TYPE_SORT_ORDER[typeB] : 99;
+      if (rankA !== rankB) {
+        return rankA - rankB;
       }
       return a.account.localeCompare(b.account);
     });
@@ -178,7 +188,7 @@ export function AccountSummaryView({
       totalOutflows: totOut,
       activeAccountCount: activeCount,
     };
-  }, [yearTransactions, allAccounts, excludedCategoryIds]);
+  }, [yearTransactions, allAccounts, excludedCategoryIds, accountTypes]);
 
   const uncategorizedInYear = useMemo(() => {
     let count = 0;
@@ -498,13 +508,14 @@ export function AccountSummaryView({
           <table className="w-full border-collapse text-xs">
             <thead>
               <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/50 text-slate-500 dark:text-slate-400 font-medium">
-                <th className="sticky left-0 z-10 bg-slate-50 dark:bg-[#13191D] py-2 pl-3.5 pr-2.5 text-left min-w-[184px] border-r border-slate-200/70 dark:border-slate-800">
-                  Account
-                </th>
+                <th
+                  aria-label="Metric"
+                  className="sticky left-0 z-10 bg-slate-50 dark:bg-[#13191D] py-2 pl-2.5 pr-1.5 w-9 min-w-[34px] border-r border-slate-200/70 dark:border-slate-800"
+                />
                 {MONTH_NAMES.map((m, idx) => (
                   <th
                     key={m}
-                    className="py-2 px-2 text-right min-w-[66px] border-l border-slate-200/50 dark:border-slate-800/70"
+                    className="py-2 px-2 text-right min-w-[62px] border-l border-slate-200/50 dark:border-slate-800/70"
                   >
                     <button
                       type="button"
@@ -515,13 +526,13 @@ export function AccountSummaryView({
                     </button>
                   </th>
                 ))}
-                <th className="py-2 pl-2 pr-3.5 text-right min-w-[78px] font-semibold text-slate-700 dark:text-slate-200 border-l border-slate-200/70 dark:border-slate-800">
+                <th className="py-2 pl-2 pr-3.5 text-right min-w-[72px] font-semibold text-slate-700 dark:text-slate-200 border-l border-slate-200/70 dark:border-slate-800">
                   Total
                 </th>
               </tr>
             </thead>
 
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
+            <tbody>
               {visibleRows.length === 0 ? (
                 <tr>
                   <td
@@ -533,39 +544,47 @@ export function AccountSummaryView({
                 </tr>
               ) : (
                 visibleRows.map((row) => (
-                  <tr
-                    key={row.account}
-                    className={`hover:bg-slate-50/80 dark:hover:bg-slate-800/30 transition-colors ${
-                      row.txCount === 0 ? 'opacity-55' : ''
-                    }`}
-                  >
-                    <td className="sticky left-0 z-10 bg-white dark:bg-[#161D22] py-1.5 pl-3.5 pr-2.5 border-r border-slate-200/70 dark:border-slate-800 align-top">
-                      <div className="flex items-start justify-between gap-2.5">
-                        <button
-                          type="button"
-                          onClick={() => openAccountDrillDown(row.account, null)}
-                          className="text-left min-w-0 flex-1 group"
-                        >
-                          <div className="flex items-center gap-1.5">
+                  <Fragment key={row.account}>
+                    <tr
+                      className={`bg-slate-50/85 dark:bg-slate-900/50 border-t border-slate-200 dark:border-slate-800 ${
+                        row.txCount === 0 ? 'opacity-60' : ''
+                      }`}
+                    >
+                      <td colSpan={14} className="py-1.5 px-3.5">
+                        <div className="sticky left-3.5 inline-flex flex-wrap items-center gap-2 max-w-full">
+                          <button
+                            type="button"
+                            onClick={() => openAccountDrillDown(row.account, null)}
+                            className="inline-flex items-center gap-1.5 text-left group min-w-0 cursor-pointer"
+                          >
                             {renderAccountTypeIcon(accountTypes[row.account], 'w-3.5 h-3.5 shrink-0')}
-                            <p className="font-medium text-slate-900 dark:text-slate-100 group-hover:text-blue-600 dark:group-hover:text-blue-400 truncate max-w-[126px]">
+                            <span className="font-semibold text-slate-900 dark:text-slate-100 group-hover:text-blue-600 dark:group-hover:text-blue-400">
                               {row.account}
-                            </p>
-                            {closedAccounts.includes(row.account) && (
-                              <span className="text-[10px] font-medium font-sans px-1.5 py-0.2 rounded bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700 shrink-0">
-                                Closed
-                              </span>
-                            )}
-                          </div>
+                            </span>
+                          </button>
                           {getAccountTypeLabel(accountTypes[row.account]) && (
-                            <p className="text-[10px] text-slate-400 dark:text-slate-500 truncate mt-0.5 pl-5">
+                            <span className="text-[11px] text-slate-500 dark:text-slate-400">
                               {getAccountTypeLabel(accountTypes[row.account])}
-                            </p>
+                            </span>
                           )}
-                        </button>
+                          {closedAccounts.includes(row.account) && (
+                            <span className="text-[10px] font-medium font-sans leading-tight px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700 shrink-0">
+                              Closed
+                            </span>
+                          )}
+                          {row.txCount === 0 && (
+                            <span className="text-[11px] italic text-slate-400 dark:text-slate-500">
+                              No activity in {selectedYear}
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
 
-                        {row.txCount > 0 && (
-                          <div className="text-right space-y-0.5 shrink-0 select-none">
+                    {row.txCount > 0 && (
+                      <tr className="border-t border-slate-100 dark:border-slate-800/60 hover:bg-slate-50/80 dark:hover:bg-slate-800/30 transition-colors">
+                        <td className="sticky left-0 z-10 bg-white dark:bg-[#161D22] py-1.5 pl-2.5 pr-1.5 w-9 min-w-[34px] border-r border-slate-200/70 dark:border-slate-800 align-top">
+                          <div className="text-right space-y-0.5 select-none">
                             <div className="text-[10px] leading-[15px] text-slate-400 dark:text-slate-500 font-sans">
                               Cr
                             </div>
@@ -579,9 +598,7 @@ export function AccountSummaryView({
                               Tx
                             </div>
                           </div>
-                        )}
-                      </div>
-                    </td>
+                        </td>
 
                     {row.months.map((val, mIdx) => {
                       const txCount = row.monthCounts[mIdx];
@@ -640,7 +657,6 @@ export function AccountSummaryView({
                     })}
 
                     <td className="py-1.5 pl-2 pr-3.5 text-right font-mono tabular-nums align-top border-l border-slate-200/70 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-900/20">
-                      {row.txCount > 0 ? (
                         <button
                           type="button"
                           onClick={() => openAccountDrillDown(row.account, null)}
@@ -679,32 +695,35 @@ export function AccountSummaryView({
                             {row.txCount.toLocaleString()}
                           </div>
                         </button>
-                      ) : (
-                        <span className="text-slate-300 dark:text-slate-700 block py-2">—</span>
-                      )}
                     </td>
-                  </tr>
+                      </tr>
+                    )}
+                  </Fragment>
                 ))
               )}
 
               {/* ALL ACCOUNTS SUMMARY ROW */}
-              <tr className="bg-blue-50/70 dark:bg-blue-950/30 border-t-2 border-slate-200 dark:border-slate-700">
-                <td className="sticky left-0 z-10 bg-blue-50 dark:bg-[#131F33] py-2 pl-3.5 pr-2.5 text-slate-900 dark:text-slate-50 border-r border-slate-200/70 dark:border-slate-800 align-top">
-                  <div className="flex items-start justify-between gap-2.5">
-                    <div className="font-bold">All Accounts</div>
-                    <div className="text-right space-y-0.5 shrink-0 select-none">
-                      <div className="text-[10px] leading-[15px] text-slate-500 dark:text-slate-400 font-sans">
-                        Cr
-                      </div>
-                      <div className="text-[10px] leading-[15px] text-slate-500 dark:text-slate-400 font-sans">
-                        Dr
-                      </div>
-                      <div className="text-[10px] leading-[16px] pt-0.5 border-t border-transparent text-slate-600 dark:text-slate-300 font-sans font-semibold">
-                        Net
-                      </div>
-                      <div className="text-[10px] leading-[15px] text-slate-500 dark:text-slate-400 font-sans">
-                        Tx
-                      </div>
+              <tr className="bg-blue-50/90 dark:bg-blue-950/50 border-t-2 border-slate-200 dark:border-slate-700">
+                <td colSpan={14} className="py-1.5 px-3.5">
+                  <div className="sticky left-3.5 inline-flex items-center font-bold text-slate-900 dark:text-slate-50">
+                    All Accounts
+                  </div>
+                </td>
+              </tr>
+              <tr className="bg-blue-50/70 dark:bg-blue-950/30 border-t border-blue-200/60 dark:border-blue-900/40">
+                <td className="sticky left-0 z-10 bg-blue-50 dark:bg-[#131F33] py-2 pl-2.5 pr-1.5 w-9 min-w-[34px] text-slate-900 dark:text-slate-50 border-r border-slate-200/70 dark:border-slate-800 align-top">
+                  <div className="text-right space-y-0.5 select-none">
+                    <div className="text-[10px] leading-[15px] text-slate-500 dark:text-slate-400 font-sans">
+                      Cr
+                    </div>
+                    <div className="text-[10px] leading-[15px] text-slate-500 dark:text-slate-400 font-sans">
+                      Dr
+                    </div>
+                    <div className="text-[10px] leading-[16px] pt-0.5 border-t border-transparent text-slate-600 dark:text-slate-300 font-sans font-semibold">
+                      Net
+                    </div>
+                    <div className="text-[10px] leading-[15px] text-slate-500 dark:text-slate-400 font-sans">
+                      Tx
                     </div>
                   </div>
                 </td>
