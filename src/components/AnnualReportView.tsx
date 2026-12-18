@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   BarChart3,
-  Download,
   GitCompare,
   Landmark,
   Table2,
@@ -31,6 +30,7 @@ import {
   AnnualOverviewFilterButtons,
   UNCATEGORIZED_FILTER_ID,
 } from './AnnualOverviewFilterButtons';
+import { ReportActionsBar } from './ReportActionsBar';
 
 export type ReportSubTab =
   | 'overview'
@@ -158,11 +158,18 @@ export function AnnualReportView({
     incomeMonthTotals,
     expenseMonthTotals,
     netMonthTotals,
-    uncategorizedInYear,
   } = useMemo(
     () => computeAnnualCashflow(categoryFilteredTransactions, categories),
     [categoryFilteredTransactions, categories]
   );
+
+  const overviewUncategorizedCount = useMemo(() => {
+    let count = 0;
+    for (let i = 0; i < overviewTransactions.length; i += 1) {
+      if (!overviewTransactions[i].categoryId) count += 1;
+    }
+    return count;
+  }, [overviewTransactions]);
 
   // Period-filtered summary (respects both Category & Month multi-filters for KPIs & Pie Charts)
   const {
@@ -300,6 +307,85 @@ export function AnnualReportView({
     });
   };
 
+  const [copiedTsv, setCopiedTsv] = useState(false);
+
+  const buildOverviewCsvOrTsv = (sep: '\t' | ',') => {
+    const esc = (val: string | number) => {
+      const s = String(val);
+      if (sep === ',' && (s.includes(',') || s.includes('"'))) {
+        return `"${s.replace(/"/g, '""')}"`;
+      }
+      return s;
+    };
+    const row = (cells: (string | number)[]) => cells.map(esc).join(sep);
+    const lines: string[] = [
+      row(['Section', 'Label', 'Amount', 'Details']),
+      row(['Summary', 'Period', activePeriodLabel, `${effectiveActiveMonthCount} active mo`]),
+      row(['Summary', 'Total Income', totalIncome.toFixed(2), `${(totalIncome / effectiveActiveMonthCount).toFixed(2)} / mo avg`]),
+      row(['Summary', 'Total Expenses', totalExpenses.toFixed(2), `${(totalExpenses / effectiveActiveMonthCount).toFixed(2)} / mo avg`]),
+      row(['Summary', 'Net Cashflow', netCashflow.toFixed(2), `${savingsRate}% savings rate`]),
+      '',
+      row(['Monthly Totals', 'Month', 'Income', 'Expenses', 'Net']),
+      ...MONTH_NAMES.map((m, idx) =>
+        row([
+          'Monthly Totals',
+          m,
+          incomeMonthTotals[idx].toFixed(2),
+          expenseMonthTotals[idx].toFixed(2),
+          netMonthTotals[idx].toFixed(2),
+        ])
+      ),
+      row([
+        'Monthly Totals',
+        'Total',
+        totalIncome.toFixed(2),
+        totalExpenses.toFixed(2),
+        netCashflow.toFixed(2),
+      ]),
+      '',
+      row(['Income by Category', 'Category', 'Amount', 'Monthly Avg']),
+      ...topIncomeCategories.map((r) =>
+        row([
+          'Income by Category',
+          r.name,
+          r.yearTotal.toFixed(2),
+          (r.yearTotal / effectiveActiveMonthCount).toFixed(2),
+        ])
+      ),
+      '',
+      row(['Expenses by Category', 'Category', 'Amount', 'Monthly Avg']),
+      ...topExpenseCategories.map((r) =>
+        row([
+          'Expenses by Category',
+          r.name,
+          r.yearTotal.toFixed(2),
+          (r.yearTotal / effectiveActiveMonthCount).toFixed(2),
+        ])
+      ),
+    ];
+    return lines.join('\n');
+  };
+
+  const handleCopyTsv = async () => {
+    try {
+      await navigator.clipboard.writeText(buildOverviewCsvOrTsv('\t'));
+      setCopiedTsv(true);
+      setTimeout(() => setCopiedTsv(false), 2200);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
+
+  const handleDownloadCsv = () => {
+    const blob = new Blob([buildOverviewCsvOrTsv(',')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `overview-report-${activeYear}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   const handleExportPdf = () => {
     const selectedCategoryNames = Array.from(selectedCategoryIds).map((id) =>
       id === UNCATEGORIZED_FILTER_ID
@@ -364,112 +450,110 @@ export function AnnualReportView({
 
   return (
     <div className="space-y-3.5">
-      {/* Page Header + View Switcher + Year + Export Controls */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div className="flex flex-col gap-1">
-          <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
-            <h1 className="font-display font-bold text-xl text-slate-900 dark:text-slate-50 tracking-tight">
-              Reports
-            </h1>
-            <span className="text-xs text-slate-500 dark:text-slate-400">
-              {currentSubTab === 'overview'
-                ? `Overview, KPIs & largest transactions in ${activeYear}`
-                : currentSubTab === 'category-month'
-                ? `Cashflow by category across months in ${activeYear}`
-                : currentSubTab === 'account-month'
-                ? `Cashflow by account across months in ${activeYear}`
-                : `Year-over-year monthly category averages for ${activeYear}`}
-            </span>
-            {uncategorizedInYear > 0 && (
-              <>
-                <span className="text-xs text-slate-400">·</span>
-                <button
-                  type="button"
-                  onClick={onGoToUncategorized}
-                  className="text-xs text-amber-700 dark:text-amber-400 font-medium hover:underline"
-                >
-                  {uncategorizedInYear.toLocaleString()} need categorization
-                </button>
-              </>
-            )}
-          </div>
-        </div>
-
-        {currentSubTab === 'overview' && (
-          <div className="flex items-center gap-1.5 self-start sm:self-auto">
-            <select
-              aria-label="Select report year"
-              value={activeYear}
-              onChange={(e) => onSelectYear(Number(e.target.value))}
-              className="min-h-[36px] bg-white dark:bg-[#161D22] border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-1.5 text-xs font-semibold font-mono tabular-nums text-slate-900 dark:text-slate-100"
-            >
-              {availableYears.map((y) => (
-                <option key={y} value={y}>{y}</option>
-              ))}
-            </select>
-
-            <button
-              type="button"
-              onClick={handleExportPdf}
-              className="min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-medium bg-white dark:bg-[#161D22] border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer shadow-2xs"
-            >
-              <Download className="w-3.5 h-3.5" />
-              Export PDF
-            </button>
-          </div>
-        )}
+      {/* Page Header */}
+      <div>
+        <h1 className="font-display font-bold text-xl text-slate-900 dark:text-slate-50 tracking-tight">
+          Reports
+        </h1>
       </div>
 
-      {/* Segmented Sub-view Switcher (4 Tabs) */}
-      <div className="flex flex-wrap items-center gap-1 p-0.5 bg-slate-200/70 dark:bg-slate-800 rounded-xl w-fit">
-        <button
-          type="button"
-          onClick={() => setSubTab('overview')}
-          className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors inline-flex items-center gap-1.5 ${
-            currentSubTab === 'overview'
-              ? 'bg-white dark:bg-[#1E272E] text-slate-900 dark:text-slate-100 shadow-xs font-semibold'
-              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
-          }`}
-        >
-          <BarChart3 className="w-3.5 h-3.5" />
-          <span>Overview</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setSubTab('category-month')}
-          className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors inline-flex items-center gap-1.5 ${
-            currentSubTab === 'category-month'
-              ? 'bg-white dark:bg-[#1E272E] text-slate-900 dark:text-slate-100 shadow-xs font-semibold'
-              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
-          }`}
-        >
-          <Table2 className="w-3.5 h-3.5" />
-          <span>Cashflow by Category</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setSubTab('account-month')}
-          className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors inline-flex items-center gap-1.5 ${
-            currentSubTab === 'account-month'
-              ? 'bg-white dark:bg-[#1E272E] text-slate-900 dark:text-slate-100 shadow-xs font-semibold'
-              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
-          }`}
-        >
-          <Landmark className="w-3.5 h-3.5" />
-          <span>Cashflow by Account</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setSubTab('comparison')}
-          className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors inline-flex items-center gap-1.5 ${
-            currentSubTab === 'comparison'
-              ? 'bg-white dark:bg-[#1E272E] text-slate-900 dark:text-slate-100 shadow-xs font-semibold'
-              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
-          }`}
-        >
-          <GitCompare className="w-3.5 h-3.5" />
-          <span>YoY Comparison</span>
-        </button>
+      {/* Prominent Report Selector */}
+      <nav
+        aria-label="Select report view"
+        className="bg-white dark:bg-[#161D22] border border-slate-200 dark:border-slate-800 rounded-xl p-1 sm:p-1.5 grid grid-cols-2 lg:grid-cols-4 gap-1 sm:gap-1.5 shadow-2xs"
+      >
+        {(
+          [
+            {
+              id: 'overview' as const,
+              label: 'Overview',
+              hint: 'KPIs & monthly totals',
+              icon: BarChart3,
+            },
+            {
+              id: 'category-month' as const,
+              label: 'Category Cashflow',
+              hint: 'Matrix & monthly bars',
+              icon: Table2,
+            },
+            {
+              id: 'account-month' as const,
+              label: 'Account Cashflow',
+              hint: 'Types, Cr/Dr & charts',
+              icon: Landmark,
+            },
+            {
+              id: 'comparison' as const,
+              label: 'YoY Comparison',
+              hint: 'Multi-year averages',
+              icon: GitCompare,
+            },
+          ] as const
+        ).map((tab) => {
+          const Icon = tab.icon;
+          const isActive = currentSubTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              aria-current={isActive ? 'page' : undefined}
+              onClick={() => setSubTab(tab.id)}
+              className={`min-h-[38px] sm:min-h-[46px] px-2 sm:px-2.5 py-1.5 rounded-lg text-left flex items-center gap-1.5 sm:gap-2.5 transition-all cursor-pointer ${
+                isActive
+                  ? 'bg-blue-600 text-white shadow-xs'
+                  : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100/80 dark:hover:bg-slate-800/70'
+              }`}
+            >
+              <span
+                className={`w-6 h-6 sm:w-7 sm:h-7 rounded-md sm:rounded-lg flex items-center justify-center shrink-0 transition-colors ${
+                  isActive
+                    ? 'bg-white/20 text-white'
+                    : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block font-display text-xs sm:text-[13px] font-semibold leading-tight truncate">
+                  {tab.label}
+                </span>
+                <span
+                  className={`hidden sm:block text-[11px] leading-tight mt-0.5 truncate ${
+                    isActive
+                      ? 'text-blue-100'
+                      : 'text-slate-500 dark:text-slate-400'
+                  }`}
+                >
+                  {tab.hint}
+                </span>
+              </span>
+            </button>
+          );
+        })}
+      </nav>
+
+      <div className="pt-0.5 border-t border-slate-200/70 dark:border-slate-800/70" />
+
+      {/* Active Report Name & Description */}
+      <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+        <h2 className="font-display font-bold text-lg text-slate-900 dark:text-slate-50 tracking-tight">
+          {currentSubTab === 'overview'
+            ? 'Overview'
+            : currentSubTab === 'category-month'
+            ? 'Category Cashflow'
+            : currentSubTab === 'account-month'
+            ? 'Account Cashflow'
+            : 'YoY Comparison'}
+        </h2>
+        <span className="text-xs text-slate-500 dark:text-slate-400">
+          {currentSubTab === 'overview'
+            ? `Overview, KPIs & largest transactions in ${activeYear}`
+            : currentSubTab === 'category-month'
+            ? `Category cashflow across months in ${activeYear}`
+            : currentSubTab === 'account-month'
+            ? `Account cashflow across months in ${activeYear}`
+            : `Year-over-year monthly category averages for ${activeYear}`}
+        </span>
       </div>
 
       {currentSubTab === 'category-month' && (
@@ -502,6 +586,7 @@ export function AnnualReportView({
           currency={currency}
           onDrillDown={onDrillDown}
           onOpenImport={onOpenImport}
+          onGoToUncategorized={onGoToUncategorized}
           hideTitle={true}
         />
       )}
@@ -522,6 +607,25 @@ export function AnnualReportView({
 
       {currentSubTab === 'overview' && (
         <>
+          <ReportActionsBar
+            year={activeYear}
+            availableYears={availableYears}
+            onSelectYear={onSelectYear}
+            yearAriaLabel="Select overview report year"
+            transactionCount={overviewTransactions.length}
+            uncategorizedCount={overviewUncategorizedCount}
+            onGoToUncategorized={onGoToUncategorized}
+            summary={
+              selectedMonths.size < 12 ? (
+                <span>{activePeriodLabel}</span>
+              ) : undefined
+            }
+            copiedTsv={copiedTsv}
+            onCopyTsv={handleCopyTsv}
+            onExportCsv={handleDownloadCsv}
+            onExportPdf={handleExportPdf}
+          />
+
           {/* Overview Filter Buttons (Months and Categories with All Selected by Default) */}
           <AnnualOverviewFilterButtons
             categories={categories}

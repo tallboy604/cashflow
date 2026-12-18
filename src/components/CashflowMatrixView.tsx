@@ -1,10 +1,7 @@
 import { useMemo, useState } from 'react';
 import {
-  Check,
   ChevronDown,
   ChevronRight,
-  Copy,
-  Download,
   Upload,
 } from 'lucide-react';
 import {
@@ -21,6 +18,7 @@ import {
 } from '../utils/defaults';
 import { exportCashflowByCategoryPdf } from '../utils/reportPdfExport';
 import { TopCategoryMonthlyBarChart } from './TopCategoryMonthlyBarChart';
+import { ReportActionsBar } from './ReportActionsBar';
 
 interface CashflowMatrixViewProps {
   yearTransactions: Transaction[];
@@ -246,7 +244,7 @@ export function CashflowMatrixView({
       <div className="space-y-6">
         <div>
           <h1 className="font-display font-bold text-2xl text-slate-900 dark:text-slate-50 tracking-tight">
-            Cashflow by Category
+            Category Cashflow
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
             Category × month cashflow breakdown and spreadsheet export
@@ -274,107 +272,31 @@ export function CashflowMatrixView({
 
   return (
     <div className="space-y-3.5">
-      {/* Page Header + Year + Export Controls */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-        {!hideTitle ? (
-          <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
-            <h1 className="font-display font-bold text-xl text-slate-900 dark:text-slate-50 tracking-tight">
-              Cashflow by Category
-            </h1>
-            <span className="text-xs text-slate-500 dark:text-slate-400">
-              {yearTransactions.length.toLocaleString()} transactions in {activeYear}
-            </span>
-            {uncategorizedInYear > 0 && (
-              <>
-                <span className="text-xs text-slate-400">·</span>
-                <button
-                  type="button"
-                  onClick={onGoToUncategorized}
-                  className="text-xs text-amber-700 dark:text-amber-400 font-medium hover:underline"
-                >
-                  {uncategorizedInYear.toLocaleString()} need categorization
-                </button>
-              </>
-            )}
-          </div>
-        ) : (
-          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-            <span className="text-xs text-slate-500 dark:text-slate-400 font-medium">
-              {yearTransactions.length.toLocaleString()} transactions in {activeYear}
-            </span>
-            {uncategorizedInYear > 0 && (
-              <>
-                <span className="text-xs text-slate-400">·</span>
-                <button
-                  type="button"
-                  onClick={onGoToUncategorized}
-                  className="text-xs text-amber-700 dark:text-amber-400 font-medium hover:underline"
-                >
-                  {uncategorizedInYear.toLocaleString()} need categorization
-                </button>
-              </>
-            )}
-          </div>
-        )}
-
-        <div className="flex flex-wrap items-center gap-1.5">
-          <select
-            aria-label="Select matrix year"
-            value={activeYear}
-            onChange={(e) => onSelectYear(Number(e.target.value))}
-            className="min-h-[36px] bg-white dark:bg-[#161D22] border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-1.5 text-xs font-semibold font-mono tabular-nums text-slate-900 dark:text-slate-100"
-          >
-            {availableYears.map((y) => (
-              <option key={y} value={y}>
-                {y}
-              </option>
-            ))}
-          </select>
-
-          <button
-            type="button"
-            onClick={handleCopyTsv}
-            className="min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-medium bg-white dark:bg-[#161D22] border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
-          >
-            {copiedTsv ? (
-              <>
-                <Check className="w-3.5 h-3.5 text-emerald-600" />
-                Copied for Sheets
-              </>
-            ) : (
-              <>
-                <Copy className="w-3.5 h-3.5" />
-                Copy for Sheets
-              </>
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={handleDownloadCsv}
-            className="min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-medium bg-white dark:bg-[#161D22] border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
-          >
-            <Download className="w-3.5 h-3.5" />
-            Export CSV
-          </button>
-
-          <button
-            type="button"
-            onClick={handleExportPdf}
-            className="min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-medium bg-white dark:bg-[#161D22] border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer shadow-2xs"
-          >
-            <Download className="w-3.5 h-3.5" />
-            Export PDF
-          </button>
-        </div>
-      </div>
+      {!hideTitle && (
+        <h1 className="font-display font-bold text-xl text-slate-900 dark:text-slate-50 tracking-tight">
+          Category Cashflow
+        </h1>
+      )}
+      <ReportActionsBar
+        year={activeYear}
+        availableYears={availableYears}
+        onSelectYear={onSelectYear}
+        yearAriaLabel="Select matrix year"
+        transactionCount={yearTransactions.length}
+        uncategorizedCount={uncategorizedInYear}
+        onGoToUncategorized={onGoToUncategorized}
+        copiedTsv={copiedTsv}
+        onCopyTsv={handleCopyTsv}
+        onExportCsv={handleDownloadCsv}
+        onExportPdf={handleExportPdf}
+      />
 
       {/* Annual Category-by-Month Matrix */}
       <div className="bg-white dark:bg-[#161D22] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
         <div className="px-3.5 py-2.5 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
             <h2 className="font-display font-semibold text-sm text-slate-900 dark:text-slate-100">
-              {activeYear} Cashflow by Category
+              {activeYear} Category Cashflow
             </h2>
             <span className="text-[11px] text-slate-500 dark:text-slate-400">
               Tap any amount to drill down · Excluded transfers omitted

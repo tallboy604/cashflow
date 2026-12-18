@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Check, Copy, Download, Search, Upload } from 'lucide-react';
+import { Search, Upload } from 'lucide-react';
 import { AccountType, Category, DrillDownContext, Transaction } from '../types/finance';
 import {
   ACCOUNT_TYPE_OPTIONS,
@@ -10,6 +10,7 @@ import {
 } from '../utils/defaults';
 import { exportCashflowByAccountPdf } from '../utils/reportPdfExport';
 import { AccountMonthlyBarChart, renderAccountTypeIcon } from './AccountMonthlyBarChart';
+import { ReportActionsBar } from './ReportActionsBar';
 
 interface AccountSummaryViewProps {
   yearTransactions: Transaction[];
@@ -24,6 +25,7 @@ interface AccountSummaryViewProps {
   currency: string;
   onDrillDown: (context: DrillDownContext) => void;
   onOpenImport: () => void;
+  onGoToUncategorized?: () => void;
   hideTitle?: boolean;
 }
 
@@ -52,6 +54,7 @@ export function AccountSummaryView({
   currency,
   onDrillDown,
   onOpenImport,
+  onGoToUncategorized,
   hideTitle = false,
 }: AccountSummaryViewProps) {
   const [search, setSearch] = useState('');
@@ -176,6 +179,14 @@ export function AccountSummaryView({
       activeAccountCount: activeCount,
     };
   }, [yearTransactions, allAccounts, excludedCategoryIds]);
+
+  const uncategorizedInYear = useMemo(() => {
+    let count = 0;
+    for (let i = 0; i < yearTransactions.length; i += 1) {
+      if (!yearTransactions[i].categoryId) count += 1;
+    }
+    return count;
+  }, [yearTransactions]);
 
   const visibleRows = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -315,7 +326,7 @@ export function AccountSummaryView({
       <div className="space-y-6">
         <div>
           <h1 className="font-display font-bold text-2xl text-slate-900 dark:text-slate-50 tracking-tight">
-            Cashflow by Account
+            Account Cashflow
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
             Monthly net activity and balances across every account
@@ -343,74 +354,30 @@ export function AccountSummaryView({
 
   return (
     <div className="space-y-3.5">
-      {/* Header + Year Dropdown + Export */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-        {!hideTitle ? (
-          <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
-            <h1 className="font-display font-bold text-xl text-slate-900 dark:text-slate-50 tracking-tight">
-              Cashflow by Account
-            </h1>
-            <span className="text-xs text-slate-500 dark:text-slate-400">
-              {activeAccountCount} active of {accountRows.length} account{accountRows.length === 1 ? '' : 's'} in {selectedYear}
-            </span>
-          </div>
-        ) : (
-          <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
-            <span className="text-xs text-slate-500 dark:text-slate-400 font-medium">
-              {activeAccountCount} active of {accountRows.length} account{accountRows.length === 1 ? '' : 's'} in {selectedYear}
-            </span>
-          </div>
-        )}
-
-        <div className="flex flex-wrap items-center gap-1.5">
-          <select
-            aria-label="Select account summary year"
-            value={selectedYear}
-            onChange={(e) => onSelectYear(Number(e.target.value))}
-            className="min-h-[36px] bg-white dark:bg-[#161D22] border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-1.5 text-xs font-semibold font-mono tabular-nums text-slate-900 dark:text-slate-100"
-          >
-            {availableYears.map((y) => (
-              <option key={y} value={y}>{y}</option>
-            ))}
-          </select>
-
-          <button
-            type="button"
-            onClick={handleCopyTsv}
-            className="min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-medium bg-white dark:bg-[#161D22] border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
-          >
-            {copiedTsv ? (
-              <>
-                <Check className="w-3.5 h-3.5 text-emerald-600" />
-                Copied for Sheets
-              </>
-            ) : (
-              <>
-                <Copy className="w-3.5 h-3.5" />
-                Copy for Sheets
-              </>
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={handleDownloadCsv}
-            className="min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-medium bg-white dark:bg-[#161D22] border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
-          >
-            <Download className="w-3.5 h-3.5" />
-            Export CSV
-          </button>
-
-          <button
-            type="button"
-            onClick={handleExportPdf}
-            className="min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-medium bg-white dark:bg-[#161D22] border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer shadow-2xs"
-          >
-            <Download className="w-3.5 h-3.5" />
-            Export PDF
-          </button>
-        </div>
-      </div>
+      {!hideTitle && (
+        <h1 className="font-display font-bold text-xl text-slate-900 dark:text-slate-50 tracking-tight">
+          Account Cashflow
+        </h1>
+      )}
+      <ReportActionsBar
+        year={selectedYear}
+        availableYears={availableYears}
+        onSelectYear={onSelectYear}
+        yearAriaLabel="Select account summary year"
+        transactionCount={yearTransactions.length}
+        uncategorizedCount={uncategorizedInYear}
+        onGoToUncategorized={onGoToUncategorized}
+        summary={
+          <span>
+            {activeAccountCount}/{accountRows.length} active account
+            {accountRows.length === 1 ? '' : 's'}
+          </span>
+        }
+        copiedTsv={copiedTsv}
+        onCopyTsv={handleCopyTsv}
+        onExportCsv={handleDownloadCsv}
+        onExportPdf={handleExportPdf}
+      />
 
       {/* 4-Column KPI Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
@@ -478,7 +445,7 @@ export function AccountSummaryView({
         <div className="px-3.5 py-2.5 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
             <h2 className="font-display font-semibold text-sm text-slate-900 dark:text-slate-100">
-              {selectedYear} Cashflow by Account
+              {selectedYear} Account Cashflow
             </h2>
             <span className="text-[11px] text-slate-500 dark:text-slate-400">
               Credits (Cr), Debits (Dr), Net &amp; Transactions (Tx) · Excluded categories omitted from sums · Click any cell to inspect

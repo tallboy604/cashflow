@@ -1,7 +1,43 @@
-import { LedgerDocument } from '../types/finance';
-import { DEFAULT_LEDGER_FILENAME, normalizeLedgerDocument } from './drive';
+import { AccountType, LedgerDocument } from '../types/finance';
+import { createEmptyLedger, isAccountType } from '../utils/defaults';
 
+export const DEFAULT_LEDGER_FILENAME = 'cashflow-ledger.json';
 const COMPACT_THRESHOLD_BYTES = 2 * 1024 * 1024;
+
+export function normalizeLedgerDocument(raw: unknown): LedgerDocument {
+  const fallback = createEmptyLedger();
+  if (!raw || typeof raw !== 'object') {
+    return fallback;
+  }
+  const obj = raw as Partial<LedgerDocument>;
+  return {
+    version: typeof obj.version === 'number' ? obj.version : 1,
+    updatedAt: typeof obj.updatedAt === 'string' ? obj.updatedAt : new Date().toISOString(),
+    currency: typeof obj.currency === 'string' && obj.currency ? obj.currency : 'CAD',
+    categories:
+      Array.isArray(obj.categories) && obj.categories.length > 0
+        ? obj.categories
+        : fallback.categories,
+    rules: Array.isArray(obj.rules) ? obj.rules : fallback.rules,
+    transactions: Array.isArray(obj.transactions) ? obj.transactions : [],
+    closedAccounts: Array.isArray(obj.closedAccounts) ? obj.closedAccounts : [],
+    accountTypes: (() => {
+      const normalized: Record<string, AccountType> = {};
+      if (
+        obj.accountTypes &&
+        typeof obj.accountTypes === 'object' &&
+        !Array.isArray(obj.accountTypes)
+      ) {
+        for (const [acct, rawType] of Object.entries(obj.accountTypes)) {
+          if (acct && isAccountType(rawType)) {
+            normalized[acct] = rawType;
+          }
+        }
+      }
+      return normalized;
+    })(),
+  };
+}
 
 export interface LocalFileHandle {
   kind: 'file';
@@ -99,7 +135,7 @@ export async function parseLedgerFromFile(file: File): Promise<LedgerDocument> {
 
   if (!hasLedgerFields) {
     throw new Error(
-      `"${file.name}" does not appear to be a Meridian Cashflow ledger file.`
+      `"${file.name}" does not appear to be a Clear Cashflow ledger file.`
     );
   }
 
@@ -117,7 +153,7 @@ export async function openLedgerWithNativePicker(): Promise<LoadedLocalFileResul
     excludeAcceptAllOption: false,
     types: [
       {
-        description: 'Meridian Cashflow Ledger (.json)',
+        description: 'Clear Cashflow Ledger (.json)',
         accept: {
           'application/json': ['.json'],
         },
@@ -218,7 +254,7 @@ export async function saveLedgerToLocalFile(
         excludeAcceptAllOption: false,
         types: [
           {
-            description: 'Meridian Cashflow Ledger (.json)',
+            description: 'Clear Cashflow Ledger (.json)',
             accept: {
               'application/json': ['.json'],
             },

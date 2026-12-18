@@ -51,13 +51,6 @@ export interface LedgerDocument {
   accountTypes?: Record<string, AccountType>;
 }
 
-export interface DriveFileMeta {
-  id: string;
-  name: string;
-  modifiedTime?: string;
-  size?: string;
-}
-
 export interface ParsedImportRow {
   tempId: string;
   date: string;

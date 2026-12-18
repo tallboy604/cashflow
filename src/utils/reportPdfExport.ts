@@ -122,7 +122,7 @@ function addPdfHeaderAndFooter(
       doc.setFontSize(8);
       doc.setFont('helvetica', 'normal');
       doc.setTextColor(100, 116, 139);
-      doc.text(`Meridian Cashflow — ${title}`, 14, 9);
+      doc.text(`Clear Cashflow — ${title}`, 14, 9);
       doc.setDrawColor(226, 232, 240);
       doc.line(14, 11, pageWidth - 14, 11);
     }
@@ -136,7 +136,7 @@ function addPdfHeaderAndFooter(
       month: 'short',
       day: 'numeric',
     });
-    doc.text(`Generated on ${dateStr} · Meridian Cashflow`, 14, pageHeight - 8);
+    doc.text(`Generated on ${dateStr} · Clear Cashflow`, 14, pageHeight - 8);
     const pageLabel = `Page ${i} of ${pageCount}`;
     const pageLabelWidth = doc.getTextWidth(pageLabel);
     doc.text(pageLabel, pageWidth - 14 - pageLabelWidth, pageHeight - 8);
@@ -147,7 +147,7 @@ function addPdfHeaderAndFooter(
   doc.setFontSize(16);
   doc.setTextColor(15, 23, 42);
   doc.setFont('helvetica', 'bold');
-  doc.text('Meridian Cashflow', 14, 16);
+  doc.text('Clear Cashflow', 14, 16);
 
   doc.setFontSize(12);
   doc.setTextColor(30, 41, 59);
@@ -395,7 +395,7 @@ export function exportOverviewPdf(data: OverviewPdfData) {
     filterLines
   );
 
-  doc.save(`meridian-overview-${data.year}.pdf`);
+  doc.save(`clear-cashflow-overview-${data.year}.pdf`);
 }
 
 export function exportCashflowByCategoryPdf(data: CashflowMatrixPdfData) {
@@ -532,12 +532,12 @@ export function exportCashflowByCategoryPdf(data: CashflowMatrixPdfData) {
 
   addPdfHeaderAndFooter(
     doc,
-    `Cashflow by Category (${data.year})`,
+    `Category Cashflow (${data.year})`,
     'Full 12-month category cashflow matrix with monthly averages and totals',
     filterLines
   );
 
-  doc.save(`meridian-cashflow-by-category-${data.year}.pdf`);
+  doc.save(`clear-cashflow-category-${data.year}.pdf`);
 }
 
 export function exportCashflowByAccountPdf(data: AccountSummaryPdfData) {
@@ -678,12 +678,12 @@ export function exportCashflowByAccountPdf(data: AccountSummaryPdfData) {
 
   addPdfHeaderAndFooter(
     doc,
-    `Cashflow by Account (${data.year})`,
+    `Account Cashflow (${data.year})`,
     'Monthly account credits, debits, net activity, and transaction counts',
     filterLines
   );
 
-  doc.save(`meridian-cashflow-by-account-${data.year}.pdf`);
+  doc.save(`clear-cashflow-account-${data.year}.pdf`);
 }
 
 export function exportYoYComparisonPdf(data: YoYComparisonPdfData) {
@@ -852,5 +852,5 @@ export function exportYoYComparisonPdf(data: YoYComparisonPdfData) {
     filterLines
   );
 
-  doc.save(`meridian-yoy-comparison-${data.focusYear}.pdf`);
+  doc.save(`clear-cashflow-yoy-comparison-${data.focusYear}.pdf`);
 }

@@ -4,7 +4,6 @@ import {
   ArrowUpRight,
   ChevronDown,
   ChevronRight,
-  Download,
   Eye,
   EyeOff,
   Filter,
@@ -24,6 +23,7 @@ import {
 import { formatCurrency } from '../utils/defaults';
 import { exportYoYComparisonPdf } from '../utils/reportPdfExport';
 import { CategoryFilterTree, getFilterCategoryIds } from './CategoryFilterTree';
+import { ReportActionsBar } from './ReportActionsBar';
 
 interface CategoryAveragesComparisonViewProps {
   transactionsByYear: Map<number, Transaction[]>;
@@ -317,6 +317,84 @@ export function CategoryAveragesComparisonView({
 
   const validPriorsList = activeComparedYears.filter((y) => y !== focusYear);
 
+  const focusYearTransactions = useMemo(
+    () => transactionsByYear.get(focusYear) ?? [],
+    [transactionsByYear, focusYear]
+  );
+
+  const focusYearUncategorizedCount = useMemo(() => {
+    let count = 0;
+    for (let i = 0; i < focusYearTransactions.length; i += 1) {
+      if (!focusYearTransactions[i].categoryId) count += 1;
+    }
+    return count;
+  }, [focusYearTransactions]);
+
+  const [copiedTsv, setCopiedTsv] = useState(false);
+
+  const buildComparisonCsvOrTsv = (sep: '\t' | ',') => {
+    const esc = (val: string | number) => {
+      const s = String(val);
+      if (sep === ',' && (s.includes(',') || s.includes('"'))) {
+        return `"${s.replace(/"/g, '""')}"`;
+      }
+      return s;
+    };
+    const header = [
+      'Section',
+      'Category',
+      ...activeComparedYears.map((y) => `${y} Avg/Mo`),
+      immediatePrior ? `Diff vs ${immediatePrior}` : 'Diff vs Prior',
+      immediatePrior ? `% vs ${immediatePrior}` : '% vs Prior',
+    ]
+      .map(esc)
+      .join(sep);
+    const lines = [header];
+
+    const pushRow = (section: string, r: CategoryComparisonRow) => {
+      const label = r.isChild ? `  ${r.name}` : r.name;
+      const yearVals = activeComparedYears.map((y) =>
+        (r.byYear.get(y)?.monthlyAvg ?? 0).toFixed(2)
+      );
+      const diff = r.diffVsPrevYear !== null ? r.diffVsPrevYear.toFixed(2) : '';
+      const pct =
+        r.percentChangeVsPrevYear !== null
+          ? `${r.percentChangeVsPrevYear.toFixed(1)}%`
+          : '';
+      lines.push([section, label, ...yearVals, diff, pct].map(esc).join(sep));
+    };
+
+    if (flowFilter !== 'income') {
+      for (const r of displayedExpenseRows) pushRow('Expense', r);
+    }
+    if (flowFilter !== 'expense') {
+      for (const r of displayedIncomeRows) pushRow('Income', r);
+    }
+    return lines.join('\n');
+  };
+
+  const handleCopyTsv = async () => {
+    try {
+      await navigator.clipboard.writeText(buildComparisonCsvOrTsv('\t'));
+      setCopiedTsv(true);
+      setTimeout(() => setCopiedTsv(false), 2200);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
+
+  const handleDownloadCsv = () => {
+    const blob = new Blob([buildComparisonCsvOrTsv(',')], {
+      type: 'text/csv;charset=utf-8;',
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `yoy-comparison-${focusYear}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   const handleExportPdf = () => {
     exportYoYComparisonPdf({
       focusYear,
@@ -337,6 +415,27 @@ export function CategoryAveragesComparisonView({
 
   return (
     <div className="space-y-3.5">
+      <ReportActionsBar
+        year={focusYear}
+        availableYears={availableYears}
+        onSelectYear={onSelectYear}
+        yearAriaLabel="Select comparison focus year"
+        transactionCount={focusYearTransactions.length}
+        uncategorizedCount={focusYearUncategorizedCount}
+        onGoToUncategorized={onGoToUncategorized}
+        summary={
+          validPriorsList.length > 0 ? (
+            <span>vs {validPriorsList.join(', ')}</span>
+          ) : (
+            <span>No prior year selected</span>
+          )
+        }
+        copiedTsv={copiedTsv}
+        onCopyTsv={handleCopyTsv}
+        onExportCsv={handleDownloadCsv}
+        onExportPdf={handleExportPdf}
+      />
+
       {/* Collapsible Controls & Filters Bar (collapsed by default) */}
       <div className="bg-slate-50/60 dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
         <div className="px-3 py-2 flex flex-wrap items-center justify-between gap-2">
@@ -386,14 +485,6 @@ export function CategoryAveragesComparisonView({
                 Reset
               </button>
             )}
-            <button
-              type="button"
-              onClick={handleExportPdf}
-              className="min-h-[28px] px-2.5 py-1 rounded-lg text-xs font-sans font-medium bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-700 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer shadow-2xs"
-            >
-              <Download className="w-3 h-3" />
-              Export PDF
-            </button>
             <span className="hidden sm:inline">{topCategoriesForChart.length} top-level categories</span>
           </div>
         </div>
@@ -402,27 +493,6 @@ export function CategoryAveragesComparisonView({
           <div className="px-3 pb-3 pt-2.5 border-t border-slate-200/80 dark:border-slate-800 space-y-3 bg-white dark:bg-[#161D22]">
             <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
               <div className="flex flex-wrap items-center gap-2">
-                <div>
-                  <label
-                    htmlFor="comparison-focus-year"
-                    className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 mb-0.5"
-                  >
-                    Focus Year
-                  </label>
-                  <select
-                    id="comparison-focus-year"
-                    value={focusYear}
-                    onChange={(e) => onSelectYear(Number(e.target.value))}
-                    className="min-h-[36px] bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-1.5 text-xs font-semibold font-mono tabular-nums text-slate-900 dark:text-slate-100"
-                  >
-                    {availableYears.map((y) => (
-                      <option key={y} value={y}>
-                        {y}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
                 {/* Compare with prior years toggles */}
                 {priorAvailableYears.length > 0 && (
                   <div>
@@ -918,14 +988,6 @@ export function CategoryAveragesComparisonView({
                 <> · Compared with <span className="font-medium text-slate-700 dark:text-slate-300">{immediatePrior}</span></>
               )}
             </div>
-            <button
-              type="button"
-              onClick={handleExportPdf}
-              className="min-h-[30px] px-2.5 py-1 rounded-lg text-xs font-medium bg-white dark:bg-[#161D22] border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer shadow-2xs"
-            >
-              <Download className="w-3.5 h-3.5" />
-              Export PDF
-            </button>
           </div>
         </div>
 

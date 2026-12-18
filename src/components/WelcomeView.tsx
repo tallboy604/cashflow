@@ -1,19 +1,10 @@
 import { useState } from 'react';
 import {
   ArrowRight,
-  Check,
-  Cloud,
-  Copy,
+  Database,
   FolderOpen,
   HardDrive,
-  KeyRound,
 } from 'lucide-react';
-import {
-  getActiveGoogleClientId,
-  getCustomGoogleClientId,
-  GOOGLE_CLIENT_ID,
-  setCustomGoogleClientId,
-} from '../services/auth';
 import {
   AccountCashflowPreview,
   CategoryMonthPreview,
@@ -21,12 +12,10 @@ import {
   YoyComparisonPreview,
 } from './SplashPreviews';
 
-interface AuthGateProps {
-  isCheckingAuth: boolean;
-  isSigningIn: boolean;
+interface WelcomeViewProps {
+  isHydratingStorage: boolean;
   isLoadingFile?: boolean;
   notice: string | null;
-  onSignIn: () => void;
   onLoadFromFile: () => void;
   onGetStarted: () => void;
 }
@@ -54,7 +43,7 @@ const CAPABILITIES = [
   {
     num: '03.',
     title: 'Four interactive cashflow reports',
-    body: 'Inspect Overview KPIs, the 12-month category matrix and horizontal bar chart, Cashflow by Account, and multi-year YoY comparisons.',
+    body: 'Inspect Overview KPIs, the 12-month Category Cashflow matrix and horizontal bar chart, Account Cashflow, and multi-year YoY comparisons.',
   },
   {
     num: '04.',
@@ -68,72 +57,34 @@ const CAPABILITIES = [
   },
   {
     num: '06.',
-    title: 'Bulk editing, undo & dual-theme mobile UI',
-    body: 'Search, filter, inline-recategorize, bulk edit notes or accounts, and step back with Ctrl+Z across both light and dark modes on phone or desktop.',
+    title: 'Automatic browser storage & local JSON',
+    body: 'Your ledger auto-saves locally in the browser across refreshes and restarts, with one-click JSON file backups and storage clearing anytime.',
   },
 ];
 
-export function AuthLoadingSpinner() {
+export function StorageLoadingSpinner() {
   return (
     <div className="min-h-screen flex flex-col items-center justify-center bg-[#F6F8F9] dark:bg-[#0D1114] px-6">
       <div className="w-10 h-10 rounded-full border-2 border-blue-600/20 border-t-blue-700 dark:border-blue-400/20 dark:border-t-blue-400 animate-spin" />
       <p className="mt-4 text-sm font-medium text-slate-600 dark:text-slate-400">
-        Checking session…
+        Loading your local ledger…
       </p>
     </div>
   );
 }
 
-export function AuthGate({
-  isCheckingAuth,
-  isSigningIn,
+export function WelcomeView({
+  isHydratingStorage,
   isLoadingFile = false,
   notice,
-  onSignIn,
   onLoadFromFile,
   onGetStarted,
-}: AuthGateProps) {
-  const [userToggledOAuth, setUserToggledOAuth] = useState<boolean | null>(null);
-  const [customClientId, setCustomClientId] = useState(() => getCustomGoogleClientId());
-  const [copiedOrigin, setCopiedOrigin] = useState(false);
-  const [savedClientNotice, setSavedClientNotice] = useState<string | null>(null);
+}: WelcomeViewProps) {
   const [activePreview, setActivePreview] = useState<PreviewTab>('overview');
 
-  if (isCheckingAuth) {
-    return <AuthLoadingSpinner />;
+  if (isHydratingStorage) {
+    return <StorageLoadingSpinner />;
   }
-
-  const currentOrigin = typeof window !== 'undefined' ? window.location.origin : '';
-  const activeClientId = getActiveGoogleClientId();
-  const isOriginMismatch = Boolean(notice && notice.toLowerCase().includes('origin'));
-  const isPanelOpen = userToggledOAuth !== null ? userToggledOAuth : isOriginMismatch;
-
-  const handleCopyOrigin = async () => {
-    if (!currentOrigin || !navigator.clipboard) return;
-    try {
-      await navigator.clipboard.writeText(currentOrigin);
-      setCopiedOrigin(true);
-      window.setTimeout(() => setCopiedOrigin(false), 2000);
-    } catch {
-      // ignore clipboard errors
-    }
-  };
-
-  const handleSaveClientId = (e: React.FormEvent) => {
-    e.preventDefault();
-    setCustomGoogleClientId(customClientId);
-    setSavedClientNotice(
-      customClientId.trim()
-        ? 'Custom Google OAuth Client ID saved for this browser.'
-        : 'Reverted to default Google OAuth Client ID.'
-    );
-  };
-
-  const handleResetToDefault = () => {
-    setCustomClientId('');
-    setCustomGoogleClientId('');
-    setSavedClientNotice('Reverted to default Google OAuth Client ID.');
-  };
 
   const renderHeroPreview = () => {
     switch (activePreview) {
@@ -154,11 +105,14 @@ export function AuthGate({
       <header className="sticky top-0 z-30 bg-[#F6F8F9]/90 dark:bg-[#0D1114]/90 backdrop-blur-sm border-b border-slate-200/80 dark:border-slate-800/80">
         <div className="max-w-6xl mx-auto px-4 sm:px-8 h-14 flex items-center justify-between gap-8">
           <div className="flex items-center gap-2.5 shrink-0">
-            <div className="w-8 h-8 rounded-lg bg-blue-600 dark:bg-blue-500 flex items-center justify-center text-white dark:text-slate-950 font-display font-bold text-sm">
-              M
-            </div>
+            <img
+              src="/assets/clear-cashflow-logo.png"
+              alt="Clear Cashflow logo"
+              referrerPolicy="no-referrer"
+              className="w-8 h-8 object-contain shrink-0"
+            />
             <span className="font-display font-semibold text-base tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap shrink-0">
-              Meridian Cashflow
+              Clear Cashflow
             </span>
           </div>
 
@@ -201,7 +155,7 @@ export function AuthGate({
               See where your money goes across every account and year.
             </h1>
             <p className="text-[15px] text-slate-600 dark:text-slate-300 leading-relaxed max-w-lg">
-              Import WealthSimple CSV, bank QFX, and HomeBank (.xhb) statements, auto-categorize transactions with keyword rules, explore four cashflow reports with PDF export, and keep everything in a private local file or Google Drive.
+              Import WealthSimple CSV, bank QFX, and HomeBank (.xhb) statements, auto-categorize transactions with keyword rules, explore four cashflow reports with PDF export, and keep everything privately in your browser and local JSON files.
             </p>
 
             <div className="pt-1 space-y-2.5 max-w-sm">
@@ -217,200 +171,25 @@ export function AuthGate({
               <button
                 type="button"
                 onClick={onLoadFromFile}
-                disabled={isLoadingFile || isSigningIn}
+                disabled={isLoadingFile}
                 className="w-full min-h-[44px] px-5 py-2.5 rounded-xl bg-white dark:bg-[#161D22] hover:bg-slate-50 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 font-medium text-sm inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-50 cursor-pointer"
               >
                 <FolderOpen className="w-4 h-4 text-blue-600 dark:text-blue-400" />
                 <span>{isLoadingFile ? 'Loading file…' : 'Load ledger from file…'}</span>
               </button>
 
-              <button
-                type="button"
-                onClick={onSignIn}
-                disabled={isSigningIn}
-                className="gsi-material-button w-full"
-              >
-                <div className="gsi-material-button-content-wrapper">
-                  <div className="gsi-material-button-icon">
-                    <svg
-                      version="1.1"
-                      xmlns="http://www.w3.org/2000/svg"
-                      viewBox="0 0 48 48"
-                      style={{ display: 'block' }}
-                    >
-                      <path
-                        fill="#EA4335"
-                        d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"
-                      />
-                      <path
-                        fill="#4285F4"
-                        d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"
-                      />
-                      <path
-                        fill="#FBBC05"
-                        d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"
-                      />
-                      <path
-                        fill="#34A853"
-                        d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"
-                      />
-                      <path fill="none" d="M0 0h48v48H0z" />
-                    </svg>
-                  </div>
-                  <span className="gsi-material-button-contents">
-                    {isSigningIn ? 'Connecting to Google…' : 'Sign in with Google to sync Drive'}
-                  </span>
-                </div>
-              </button>
-
               {notice && (
                 <div
                   role="alert"
-                  className="text-xs text-red-700 dark:text-red-400 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 rounded-xl p-3.5 space-y-2"
+                  className="text-xs text-red-700 dark:text-red-400 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 rounded-xl p-3.5"
                 >
                   <p className="font-semibold">{notice}</p>
-                  {isOriginMismatch && (
-                    <div className="text-[11px] text-slate-700 dark:text-slate-300 pt-2 border-t border-red-200 dark:border-red-800/80 space-y-1.5">
-                      <p className="font-semibold text-slate-900 dark:text-slate-100">
-                        How to resolve this in Google Cloud Console:
-                      </p>
-                      <ol className="list-decimal list-inside space-y-1 text-slate-600 dark:text-slate-300">
-                        <li>Go to <strong>APIs &amp; Services → Credentials</strong>.</li>
-                        <li>Edit OAuth 2.0 Client ID: <code className="font-mono bg-white dark:bg-slate-900 px-1 py-0.5 rounded border border-slate-200 dark:border-slate-700">{activeClientId}</code></li>
-                        <li>Under <strong>Authorized JavaScript origins</strong>, add this exact URL (no trailing slash):</li>
-                      </ol>
-                      <div className="flex items-center gap-1.5 pt-1">
-                        <code className="flex-1 font-mono text-[11px] bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 px-2 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 truncate">
-                          {currentOrigin}
-                        </code>
-                        <button
-                          type="button"
-                          onClick={handleCopyOrigin}
-                          className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 font-medium inline-flex items-center gap-1 shrink-0 cursor-pointer"
-                        >
-                          {copiedOrigin ? (
-                            <>
-                              <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                              <span>Copied</span>
-                            </>
-                          ) : (
-                            <>
-                              <Copy className="w-3.5 h-3.5" />
-                              <span>Copy URL</span>
-                            </>
-                          )}
-                        </button>
-                      </div>
-                    </div>
-                  )}
                 </div>
               )}
 
               <p className="text-xs text-slate-500 dark:text-slate-400 pt-0.5 leading-relaxed">
-                Start right away with no account required, open an existing ledger file, or sync privately with your own Google Drive.
+                Start right away with no account or cloud sign-in required. Everything stays in your browser storage and can be exported or reloaded from a local JSON file anytime.
               </p>
-
-              <div>
-                <button
-                  type="button"
-                  onClick={() => setUserToggledOAuth((prev) => (prev !== null ? !prev : !isPanelOpen))}
-                  className="text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  <KeyRound className="w-3.5 h-3.5" />
-                  <span>
-                    {isPanelOpen
-                      ? 'Hide OAuth & origin settings'
-                      : 'Configure OAuth origin or Client ID'}
-                  </span>
-                </button>
-
-                {isPanelOpen && (
-                  <div className="mt-2.5 bg-white dark:bg-[#161D22] border border-slate-200 dark:border-slate-800 rounded-xl p-3.5 space-y-3 text-xs">
-                    <div className="space-y-1">
-                      <p className="font-semibold text-slate-800 dark:text-slate-200">
-                        Current Origin &amp; Active OAuth Client
-                      </p>
-                      <p className="text-slate-500 dark:text-slate-400 leading-relaxed">
-                        Add this exact URL under <strong className="font-medium text-slate-700 dark:text-slate-300">Authorized JavaScript origins</strong> for your OAuth Client ID in Google Cloud Console.
-                      </p>
-                      <div className="flex items-center gap-1.5 pt-1">
-                        <code className="flex-1 font-mono text-[11px] bg-slate-100 dark:bg-slate-900 text-slate-800 dark:text-slate-200 px-2.5 py-1.5 rounded-lg truncate">
-                          {currentOrigin || 'Unavailable'}
-                        </code>
-                        <button
-                          type="button"
-                          onClick={handleCopyOrigin}
-                          className="min-h-[30px] px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 inline-flex items-center gap-1 transition-colors shrink-0 cursor-pointer"
-                        >
-                          {copiedOrigin ? (
-                            <>
-                              <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                              <span>Copied</span>
-                            </>
-                          ) : (
-                            <>
-                              <Copy className="w-3.5 h-3.5" />
-                              <span>Copy</span>
-                            </>
-                          )}
-                        </button>
-                      </div>
-                      <div className="flex flex-wrap items-center justify-between gap-1 pt-1 text-[11px] text-slate-500 dark:text-slate-400">
-                        <span className="font-mono truncate max-w-[260px]">
-                          Active Client ID: {activeClientId}
-                        </span>
-                        {getCustomGoogleClientId() && (
-                          <button
-                            type="button"
-                            onClick={handleResetToDefault}
-                            className="text-blue-600 dark:text-blue-400 hover:underline font-medium cursor-pointer"
-                          >
-                            Reset to default
-                          </button>
-                        )}
-                      </div>
-                    </div>
-
-                    <form onSubmit={handleSaveClientId} className="space-y-2 pt-2 border-t border-slate-100 dark:border-slate-800">
-                      <label className="block font-medium text-slate-700 dark:text-slate-300">
-                        Custom Google OAuth Client ID (optional)
-                      </label>
-                      <div className="flex items-center gap-1.5">
-                        <input
-                          type="text"
-                          value={customClientId}
-                          onChange={(e) => {
-                            setCustomClientId(e.target.value);
-                            setSavedClientNotice(null);
-                          }}
-                          placeholder={GOOGLE_CLIENT_ID}
-                          className="flex-1 min-w-0 min-h-[34px] bg-slate-50 dark:bg-[#1B2329] border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1 text-[11px] font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600/30"
-                        />
-                        <button
-                          type="submit"
-                          className="min-h-[34px] px-3 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-medium transition-colors shrink-0 cursor-pointer"
-                        >
-                          Save
-                        </button>
-                        {customClientId && (
-                          <button
-                            type="button"
-                            onClick={handleResetToDefault}
-                            className="min-h-[34px] px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 font-medium transition-colors shrink-0 cursor-pointer"
-                          >
-                            Reset
-                          </button>
-                        )}
-                      </div>
-                      {savedClientNotice && (
-                        <p className="text-[11px] text-emerald-700 dark:text-emerald-400">
-                          {savedClientNotice}
-                        </p>
-                      )}
-                    </form>
-                  </div>
-                )}
-              </div>
             </div>
           </div>
 
@@ -469,7 +248,7 @@ export function AuthGate({
           <div className="grid lg:grid-cols-12 gap-8 items-center">
             <div className="lg:col-span-4 space-y-3">
               <p className="text-xs font-mono tabular-nums text-blue-600 dark:text-blue-400">
-                01. Cashflow by Category
+                01. Category Cashflow
               </p>
               <h3 className="font-display font-semibold text-xl text-slate-900 dark:text-slate-50 [text-wrap:balance]">
                 Compare categories month by month and drill straight into transactions
@@ -490,7 +269,7 @@ export function AuthGate({
             </div>
             <div className="lg:col-span-4 space-y-3 order-1 lg:order-2">
               <p className="text-xs font-mono tabular-nums text-blue-600 dark:text-blue-400">
-                02. Cashflow by Account
+                02. Account Cashflow
               </p>
               <h3 className="font-display font-semibold text-xl text-slate-900 dark:text-slate-50 [text-wrap:balance]">
                 Separate Physical Cash, Chequing/Savings, Credit, and Investment accounts
@@ -561,26 +340,26 @@ export function AuthGate({
         >
           <div className="grid md:grid-cols-2 gap-6">
             <div className="bg-white dark:bg-[#161D22] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 space-y-3">
-              <div className="w-9 h-9 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center justify-center">
-                <HardDrive className="w-4 h-4" />
+              <div className="w-9 h-9 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 flex items-center justify-center">
+                <Database className="w-4 h-4" />
               </div>
               <h3 className="font-display font-semibold text-base text-slate-900 dark:text-slate-100">
-                Local JSON File
+                Automatic Browser Storage
               </h3>
               <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-                Open and save your readable JSON ledger using your computer&apos;s standard file selector dialog—no account, no server database, and your categories, keyword rules, closed accounts, and account types all travel together in one file.
+                Every edit, import, and categorization rule saves automatically inside your browser&apos;s local storage so refreshing or restarting picks up right where you left off—and you can clear browser storage completely whenever you want.
               </p>
             </div>
 
             <div className="bg-white dark:bg-[#161D22] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 space-y-3">
-              <div className="w-9 h-9 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 flex items-center justify-center">
-                <Cloud className="w-4 h-4" />
+              <div className="w-9 h-9 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center justify-center">
+                <HardDrive className="w-4 h-4" />
               </div>
               <h3 className="font-display font-semibold text-base text-slate-900 dark:text-slate-100">
-                Private Google Drive Sync
+                Portable Local JSON File
               </h3>
               <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-                Sign in with Google to save and reload your ledger directly from your private Google Drive, complete with automatic backups when you want cross-device access without trusting a third-party backend.
+                Open and back up your readable JSON ledger using your computer&apos;s standard file selector dialog—no login, no server database, and your categories, keyword rules, closed accounts, and account types all travel together in one file.
               </p>
             </div>
           </div>
@@ -593,7 +372,7 @@ export function AuthGate({
               <button
                 type="button"
                 onClick={onLoadFromFile}
-                disabled={isLoadingFile || isSigningIn}
+                disabled={isLoadingFile}
                 className="min-h-[40px] px-4 py-2 rounded-xl bg-white dark:bg-[#161D22] hover:bg-slate-50 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 font-medium text-sm inline-flex items-center gap-2 transition-colors disabled:opacity-50 cursor-pointer"
               >
                 <FolderOpen className="w-4 h-4 text-blue-600 dark:text-blue-400" />
@@ -614,8 +393,8 @@ export function AuthGate({
 
       <footer className="border-t border-slate-200/80 dark:border-slate-800/80 py-6">
         <div className="max-w-6xl mx-auto px-4 sm:px-8 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
-          <span>Meridian Cashflow</span>
-          <span>No server database · Your ledger stays in your local file or Google Drive.</span>
+          <span>Clear Cashflow</span>
+          <span>No server database · Stored privately in your browser and local JSON files.</span>
         </div>
       </footer>
     </div>
