@@ -7,11 +7,9 @@ import {
   Check,
   Pencil,
   Plus,
-  RotateCcw,
   Search,
   Sparkles,
   Trash2,
-  Upload,
   X,
 } from 'lucide-react';
 import {
@@ -21,8 +19,11 @@ import {
   RuleMatchType,
   Transaction,
 } from '../types/finance';
+import { expandCategoryIdsWithDescendants } from '../utils/categories';
+import { compileRule, doesPreparedRuleMatch, PreparedRule } from '../utils/categorizer';
 import { buildCategoryDisplayNameMap, generateId } from '../utils/defaults';
 import { CategorySelect } from './CategorySelect';
+import { HomeBankConfigActions } from './HomeBankConfigActions';
 
 export interface RulesViewProps {
   rules: CategorizationRule[];
@@ -57,7 +58,6 @@ export function RulesView({
   filterCategoryId = null,
   onClearCategoryFilter,
 }: RulesViewProps) {
-  const xhbInputRef = useRef<HTMLInputElement | null>(null);
   const keywordInputRef = useRef<HTMLInputElement | null>(null);
   const [keyword, setKeyword] = useState('');
   const [matchType, setMatchType] = useState<RuleMatchType>('contains');
@@ -101,35 +101,23 @@ export function RulesView({
     [categories]
   );
 
-  const childIdsByParent = useMemo(() => {
-    const map = new Map<string, Set<string>>();
-    for (const c of categories) {
-      if (c.parentId) {
-        let set = map.get(c.parentId);
-        if (!set) {
-          set = new Set<string>();
-          map.set(c.parentId, set);
-        }
-        set.add(c.id);
-      }
-    }
-    return map;
-  }, [categories]);
+  const filterCategoryScope = useMemo(
+    () =>
+      filterCategoryId ? expandCategoryIdsWithDescendants([filterCategoryId], categories) : null,
+    [filterCategoryId, categories]
+  );
 
   const filteredRules = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    const childSet = filterCategoryId ? childIdsByParent.get(filterCategoryId) : undefined;
     return sortedRules.filter((rule) => {
-      if (filterCategoryId) {
-        const matchesCat =
-          rule.categoryId === filterCategoryId || (childSet?.has(rule.categoryId) ?? false);
-        if (!matchesCat) return false;
+      if (filterCategoryScope && !filterCategoryScope.has(rule.categoryId)) {
+        return false;
       }
       if (!q) return true;
       const catName = (categoryDisplayNameMap.get(rule.categoryId) ?? 'Uncategorized').toLowerCase();
       return rule.keyword.toLowerCase().includes(q) || catName.includes(q);
     });
-  }, [sortedRules, searchQuery, filterCategoryId, childIdsByParent, categoryDisplayNameMap]);
+  }, [sortedRules, searchQuery, filterCategoryScope, categoryDisplayNameMap]);
 
   // Pre-normalize transactions once for fast rule match counting
   const normalizedTxs = useMemo(
@@ -145,56 +133,36 @@ export function RulesView({
     [transactions]
   );
 
-  // Compute how many transactions match each rule (standalone preview)
+  const countPreparedRuleMatches = useMemo(() => {
+    return (prep: PreparedRule): number => {
+      if (normalizedTxs.length === 0) return 0;
+      if (prep.matchType === 'regex' && !prep.regex) return 0;
+      if (prep.matchType !== 'regex' && (!prep.terms || prep.terms.length === 0)) return 0;
+
+      let count = 0;
+      for (let i = 0; i < normalizedTxs.length; i += 1) {
+        const tx = normalizedTxs[i];
+        if (doesPreparedRuleMatch(prep, tx.trimmed, tx.lower, tx.flow)) {
+          count += 1;
+        }
+      }
+      return count;
+    };
+  }, [normalizedTxs]);
+
   const matchCounts = useMemo(() => {
     const counts = new Map<string, number>();
     if (normalizedTxs.length === 0) return counts;
 
     for (const rule of sortedRules) {
-      const trimmedKw = rule.keyword.trim();
-      if (!trimmedKw) {
+      if (!rule.keyword.trim()) {
         counts.set(rule.id, 0);
         continue;
       }
-
-      let count = 0;
-      if (rule.matchType === 'regex') {
-        let re: RegExp | null = null;
-        try {
-          re = new RegExp(trimmedKw, 'i');
-        } catch {
-          re = null;
-        }
-        if (re) {
-          for (let i = 0; i < normalizedTxs.length; i += 1) {
-            const tx = normalizedTxs[i];
-            if (rule.appliesTo !== 'all' && rule.appliesTo !== tx.flow) continue;
-            if (re.test(tx.trimmed)) count += 1;
-          }
-        }
-      } else {
-        const terms = trimmedKw
-          .split(',')
-          .map((t) => t.trim().toLowerCase())
-          .filter(Boolean);
-        if (terms.length > 0) {
-          const isStartsWith = rule.matchType === 'startsWith';
-          for (let i = 0; i < normalizedTxs.length; i += 1) {
-            const tx = normalizedTxs[i];
-            if (rule.appliesTo !== 'all' && rule.appliesTo !== tx.flow) continue;
-            for (let t = 0; t < terms.length; t += 1) {
-              if (isStartsWith ? tx.lower.startsWith(terms[t]) : tx.lower.includes(terms[t])) {
-                count += 1;
-                break;
-              }
-            }
-          }
-        }
-      }
-      counts.set(rule.id, count);
+      counts.set(rule.id, countPreparedRuleMatches(compileRule(rule)));
     }
     return counts;
-  }, [sortedRules, normalizedTxs]);
+  }, [sortedRules, normalizedTxs.length, countPreparedRuleMatches]);
 
   const uncategorizedCount = useMemo(() => {
     let count = 0;
@@ -204,57 +172,34 @@ export function RulesView({
     return count;
   }, [transactions]);
 
-  const countRuleMatches = (
+  const countDraftMatches = (
     rawKeyword: string,
     ruleMatchType: RuleMatchType,
     ruleAppliesTo: RuleAppliesTo
   ): number => {
-    const trimmedKw = rawKeyword.trim();
-    if (!trimmedKw || normalizedTxs.length === 0) return 0;
-
-    let count = 0;
-    if (ruleMatchType === 'regex') {
-      let re: RegExp | null = null;
-      try {
-        re = new RegExp(trimmedKw, 'i');
-      } catch {
-        return 0;
-      }
-      for (let i = 0; i < normalizedTxs.length; i += 1) {
-        const tx = normalizedTxs[i];
-        if (ruleAppliesTo !== 'all' && ruleAppliesTo !== tx.flow) continue;
-        if (re.test(tx.trimmed)) count += 1;
-      }
-    } else {
-      const terms = trimmedKw
-        .split(',')
-        .map((t) => t.trim().toLowerCase())
-        .filter(Boolean);
-      const isStartsWith = ruleMatchType === 'startsWith';
-      for (let i = 0; i < normalizedTxs.length; i += 1) {
-        const tx = normalizedTxs[i];
-        if (ruleAppliesTo !== 'all' && ruleAppliesTo !== tx.flow) continue;
-        for (let t = 0; t < terms.length; t += 1) {
-          if (isStartsWith ? tx.lower.startsWith(terms[t]) : tx.lower.includes(terms[t])) {
-            count += 1;
-            break;
-          }
-        }
-      }
-    }
-    return count;
+    if (!rawKeyword.trim()) return 0;
+    return countPreparedRuleMatches(
+      compileRule({
+        id: '',
+        keyword: rawKeyword,
+        matchType: ruleMatchType,
+        appliesTo: ruleAppliesTo,
+        categoryId: '',
+        priority: 0,
+        enabled: true,
+      })
+    );
   };
 
-  // Live preview of the rule currently being typed
   const draftPreviewMatches = useMemo(() => {
     if (!categoryId) return 0;
-    return countRuleMatches(keyword, matchType, appliesTo);
-  }, [keyword, matchType, appliesTo, categoryId, normalizedTxs]);
+    return countDraftMatches(keyword, matchType, appliesTo);
+  }, [keyword, matchType, appliesTo, categoryId, countPreparedRuleMatches]);
 
   const editPreviewMatches = useMemo(() => {
     if (!editingRuleId || !editCategoryId) return 0;
-    return countRuleMatches(editKeyword, editMatchType, editAppliesTo);
-  }, [editingRuleId, editKeyword, editMatchType, editAppliesTo, editCategoryId, normalizedTxs]);
+    return countDraftMatches(editKeyword, editMatchType, editAppliesTo);
+  }, [editingRuleId, editKeyword, editMatchType, editAppliesTo, editCategoryId, countPreparedRuleMatches]);
 
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault();
@@ -327,33 +272,10 @@ export function RulesView({
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
-            <input
-              ref={xhbInputRef}
-              type="file"
-              accept=".xhb,.xml"
-              className="hidden"
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (file) onImportHomeBankFile(file);
-                e.target.value = '';
-              }}
+            <HomeBankConfigActions
+              onImportHomeBankFile={onImportHomeBankFile}
+              onRestoreDefaults={onRestoreDefaults}
             />
-            <button
-              type="button"
-              onClick={() => xhbInputRef.current?.click()}
-              className="min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-medium bg-white dark:bg-[#161D22] border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
-            >
-              <Upload className="w-3.5 h-3.5" />
-              Import .xhb
-            </button>
-            <button
-              type="button"
-              onClick={onRestoreDefaults}
-              className="min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-medium bg-white dark:bg-[#161D22] border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              Load Defaults
-            </button>
             <button
               type="button"
               disabled={transactions.length === 0}
@@ -663,9 +585,7 @@ export function RulesView({
                     <input
                       type="checkbox"
                       checked={rule.enabled}
-                      onChange={(e) =>
-                        onUpdateRule({ ...rule, enabled: e.target.checked })
-                      }
+                      onChange={(e) => onUpdateRule({ ...rule, enabled: e.target.checked })}
                       aria-label={`Enable rule ${rule.keyword}`}
                       className="w-3.5 h-3.5 rounded accent-blue-600 cursor-pointer shrink-0"
                     />
@@ -698,7 +618,9 @@ export function RulesView({
                           → {categoryDisplayNameMap.get(rule.categoryId) ?? 'Uncategorized'}
                         </span>
                         <span>·</span>
-                        <span className="font-mono tabular-nums">{matchCounts.get(rule.id) ?? 0}</span>
+                        <span className="font-mono tabular-nums">
+                          {matchCounts.get(rule.id) ?? 0}
+                        </span>
                       </p>
                     </button>
                   </div>

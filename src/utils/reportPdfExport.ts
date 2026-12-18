@@ -97,6 +97,30 @@ interface YoYComparisonPdfData {
   showInactive: boolean;
 }
 
+const PDF_MARGIN = { top: 16, left: 14, right: 14, bottom: 16 } as const;
+const DARK_HEAD_STYLE = {
+  fillColor: [30, 41, 59] as [number, number, number],
+  textColor: [255, 255, 255] as [number, number, number],
+  fontSize: 7.5,
+  fontStyle: 'bold' as const,
+  halign: 'center' as const,
+};
+const SECTION_HEADER_STYLE = {
+  fontStyle: 'bold' as const,
+  fillColor: [241, 245, 249] as [number, number, number],
+  textColor: [15, 23, 42] as [number, number, number],
+};
+const NET_ROW_FILL: [number, number, number] = [239, 246, 255];
+
+function getLastAutoTableFinalY(doc: jsPDF): number {
+  return (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY;
+}
+
+function createPdfFormatter(currency: string) {
+  return (v: number, showPlus = false) =>
+    formatCurrency(v, currency, { wholeDollars: true, showPlus });
+}
+
 function getFilterBoxBottomY(filterLines: string[]): number {
   if (filterLines.length === 0) return 36;
   const boxTop = 31;
@@ -187,8 +211,7 @@ function addPdfHeaderAndFooter(
 
 export function exportOverviewPdf(data: OverviewPdfData) {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
-  const fmt = (v: number, showPlus = false) =>
-    formatCurrency(v, data.currency, { wholeDollars: true, showPlus });
+  const fmt = createPdfFormatter(data.currency);
 
   const isAllMonths = data.selectedMonths.size === 12;
   const monthFilterLabel = isAllMonths
@@ -258,10 +281,10 @@ export function exportOverviewPdf(data: OverviewPdfData) {
       fontStyle: 'normal',
       textColor: [100, 116, 139],
     },
-    margin: { top: 16, left: 14, right: 14, bottom: 16 },
+    margin: PDF_MARGIN,
   });
 
-  const afterKpiY = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 6;
+  const afterKpiY = getLastAutoTableFinalY(doc) + 6;
 
   // 2. Monthly Summary Table
   const monthlyRows: string[][] = [];
@@ -302,11 +325,11 @@ export function exportOverviewPdf(data: OverviewPdfData) {
       2: { halign: 'right', cellWidth: 42 },
       3: { halign: 'right', cellWidth: 46, fontStyle: 'bold' },
     },
-    margin: { top: 16, left: 14, right: 14, bottom: 16 },
+    margin: PDF_MARGIN,
   });
 
   // 3. Top Categories Breakdown (Two columns: Income and Expenses)
-  const afterMonthlyY = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 6;
+  const afterMonthlyY = getLastAutoTableFinalY(doc) + 6;
 
   const topCatsBody: string[][] = [];
   const maxRows = Math.max(data.topIncomeCategories.length, data.topExpenseCategories.length, 1);
@@ -341,11 +364,11 @@ export function exportOverviewPdf(data: OverviewPdfData) {
       2: { cellWidth: 61 },
       3: { halign: 'right', cellWidth: 30 },
     },
-    margin: { top: 16, left: 14, right: 14, bottom: 16 },
+    margin: PDF_MARGIN,
   });
 
   // 4. Largest Transactions
-  const afterTopCatsY = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 6;
+  const afterTopCatsY = getLastAutoTableFinalY(doc) + 6;
 
   const allLargest = [
     ...data.largestIncomeTxs.map((t) => ({ ...t, flow: 'Income' })),
@@ -384,7 +407,7 @@ export function exportOverviewPdf(data: OverviewPdfData) {
         4: { cellWidth: 35 },
         5: { halign: 'right', cellWidth: 22, fontStyle: 'bold' },
       },
-      margin: { top: 16, left: 14, right: 14, bottom: 16 },
+      margin: PDF_MARGIN,
     });
   }
 
@@ -400,8 +423,7 @@ export function exportOverviewPdf(data: OverviewPdfData) {
 
 export function exportCashflowByCategoryPdf(data: CashflowMatrixPdfData) {
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
-  const fmt = (v: number, showPlus = false) =>
-    formatCurrency(v, data.currency, { wholeDollars: true, showPlus });
+  const fmt = createPdfFormatter(data.currency);
 
   const divisor = Math.max(1, data.activeMonthCount);
   const filterLines = [
@@ -412,87 +434,76 @@ export function exportCashflowByCategoryPdf(data: CashflowMatrixPdfData) {
     }`,
   ];
 
-  const tableHead = [
-    ['Category', ...MONTH_NAMES, 'Mo Avg', 'Total'],
-  ];
-
+  const tableHead = [['Category', ...MONTH_NAMES, 'Mo Avg', 'Total']];
   const tableBody: TableCell[][] = [];
 
-  // Income Header
-  tableBody.push([
-    {
-      content: `INCOME (${data.displayedIncomeRows.length} categories)`,
-      colSpan: 15,
-      styles: { fontStyle: 'bold', fillColor: [241, 245, 249], textColor: [15, 23, 42] },
-    },
-  ]);
-
-  for (const r of data.displayedIncomeRows) {
-    const indent = r.isChild ? '    ' : '';
+  const appendFlowSection = (
+    sectionLabel: string,
+    rows: MatrixRow[],
+    totalLabel: string,
+    monthTotals: number[],
+    flowTotal: number,
+    totalFill: [number, number, number]
+  ) => {
     tableBody.push([
       {
-        content: `${indent}${r.name}`,
-        styles: { fontStyle: r.isChild ? 'normal' : 'bold' },
+        content: `${sectionLabel} (${rows.length} categories)`,
+        colSpan: 15,
+        styles: SECTION_HEADER_STYLE,
       },
-      ...r.months.map((m) => (Math.abs(m) > 0.004 ? fmt(m) : '—')),
-      Math.abs(r.yearTotal) > 0.004 ? fmt(r.yearTotal / divisor) : '—',
-      Math.abs(r.yearTotal) > 0.004 ? fmt(r.yearTotal) : '—',
     ]);
-  }
 
-  // Income Totals Row
-  tableBody.push([
-    { content: 'Total Income', styles: { fontStyle: 'bold', fillColor: [236, 253, 245] } },
-    ...data.incomeMonthTotals.map((m) => ({
-      content: Math.abs(m) > 0.004 ? fmt(m) : '—',
-      styles: { fontStyle: 'bold', fillColor: [236, 253, 245] },
-    })),
-    { content: fmt(data.totalIncome / divisor), styles: { fontStyle: 'bold', fillColor: [236, 253, 245] } },
-    { content: fmt(data.totalIncome), styles: { fontStyle: 'bold', fillColor: [236, 253, 245] } },
-  ]);
+    for (const r of rows) {
+      const indent = r.isChild ? '    ' : '';
+      tableBody.push([
+        {
+          content: `${indent}${r.name}`,
+          styles: { fontStyle: r.isChild ? 'normal' : 'bold' },
+        },
+        ...r.months.map((m) => (Math.abs(m) > 0.004 ? fmt(m) : '—')),
+        Math.abs(r.yearTotal) > 0.004 ? fmt(r.yearTotal / divisor) : '—',
+        Math.abs(r.yearTotal) > 0.004 ? fmt(r.yearTotal) : '—',
+      ]);
+    }
 
-  // Expenses Header
-  tableBody.push([
-    {
-      content: `EXPENSES (${data.displayedExpenseRows.length} categories)`,
-      colSpan: 15,
-      styles: { fontStyle: 'bold', fillColor: [241, 245, 249], textColor: [15, 23, 42] },
-    },
-  ]);
-
-  for (const r of data.displayedExpenseRows) {
-    const indent = r.isChild ? '    ' : '';
     tableBody.push([
-      {
-        content: `${indent}${r.name}`,
-        styles: { fontStyle: r.isChild ? 'normal' : 'bold' },
-      },
-      ...r.months.map((m) => (Math.abs(m) > 0.004 ? fmt(m) : '—')),
-      Math.abs(r.yearTotal) > 0.004 ? fmt(r.yearTotal / divisor) : '—',
-      Math.abs(r.yearTotal) > 0.004 ? fmt(r.yearTotal) : '—',
+      { content: totalLabel, styles: { fontStyle: 'bold', fillColor: totalFill } },
+      ...monthTotals.map((m) => ({
+        content: Math.abs(m) > 0.004 ? fmt(m) : '—',
+        styles: { fontStyle: 'bold', fillColor: totalFill },
+      })),
+      { content: fmt(flowTotal / divisor), styles: { fontStyle: 'bold', fillColor: totalFill } },
+      { content: fmt(flowTotal), styles: { fontStyle: 'bold', fillColor: totalFill } },
     ]);
-  }
+  };
 
-  // Expense Totals Row
-  tableBody.push([
-    { content: 'Total Expenses', styles: { fontStyle: 'bold', fillColor: [248, 250, 252] } },
-    ...data.expenseMonthTotals.map((m) => ({
-      content: Math.abs(m) > 0.004 ? fmt(m) : '—',
-      styles: { fontStyle: 'bold', fillColor: [248, 250, 252] },
-    })),
-    { content: fmt(data.totalExpenses / divisor), styles: { fontStyle: 'bold', fillColor: [248, 250, 252] } },
-    { content: fmt(data.totalExpenses), styles: { fontStyle: 'bold', fillColor: [248, 250, 252] } },
-  ]);
+  appendFlowSection(
+    'INCOME',
+    data.displayedIncomeRows,
+    'Total Income',
+    data.incomeMonthTotals,
+    data.totalIncome,
+    [236, 253, 245]
+  );
+
+  appendFlowSection(
+    'EXPENSES',
+    data.displayedExpenseRows,
+    'Total Expenses',
+    data.expenseMonthTotals,
+    data.totalExpenses,
+    [248, 250, 252]
+  );
 
   // Net Monthly Cashflow Row
   tableBody.push([
-    { content: 'Net Monthly Cashflow', styles: { fontStyle: 'bold', fillColor: [239, 246, 255] } },
+    { content: 'Net Monthly Cashflow', styles: { fontStyle: 'bold', fillColor: NET_ROW_FILL } },
     ...data.netMonthTotals.map((m) => ({
       content: Math.abs(m) > 0.004 ? fmt(m, true) : '—',
-      styles: { fontStyle: 'bold', fillColor: [239, 246, 255] },
+      styles: { fontStyle: 'bold', fillColor: NET_ROW_FILL },
     })),
-    { content: fmt(data.netCashflow / divisor, true), styles: { fontStyle: 'bold', fillColor: [239, 246, 255] } },
-    { content: fmt(data.netCashflow, true), styles: { fontStyle: 'bold', fillColor: [239, 246, 255] } },
+    { content: fmt(data.netCashflow / divisor, true), styles: { fontStyle: 'bold', fillColor: NET_ROW_FILL } },
+    { content: fmt(data.netCashflow, true), styles: { fontStyle: 'bold', fillColor: NET_ROW_FILL } },
   ]);
 
   autoTable(doc, {
@@ -500,13 +511,7 @@ export function exportCashflowByCategoryPdf(data: CashflowMatrixPdfData) {
     head: tableHead,
     body: tableBody,
     theme: 'grid',
-    headStyles: {
-      fillColor: [30, 41, 59],
-      textColor: [255, 255, 255],
-      fontSize: 7.5,
-      fontStyle: 'bold',
-      halign: 'center',
-    },
+    headStyles: DARK_HEAD_STYLE,
     bodyStyles: {
       fontSize: 7,
     },
@@ -527,7 +532,7 @@ export function exportCashflowByCategoryPdf(data: CashflowMatrixPdfData) {
       13: { cellWidth: 18, halign: 'right' },
       14: { cellWidth: 20, halign: 'right', fontStyle: 'bold' },
     },
-    margin: { top: 16, left: 14, right: 14, bottom: 16 },
+    margin: PDF_MARGIN,
   });
 
   addPdfHeaderAndFooter(
@@ -542,8 +547,7 @@ export function exportCashflowByCategoryPdf(data: CashflowMatrixPdfData) {
 
 export function exportCashflowByAccountPdf(data: AccountSummaryPdfData) {
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
-  const fmt = (v: number, showPlus = false) =>
-    formatCurrency(v, data.currency, { wholeDollars: true, showPlus });
+  const fmt = createPdfFormatter(data.currency);
 
   const trimmedSearch = data.searchQuery.trim();
   const filterLines = [
@@ -646,13 +650,7 @@ export function exportCashflowByAccountPdf(data: AccountSummaryPdfData) {
     head: tableHead,
     body: tableBody,
     theme: 'grid',
-    headStyles: {
-      fillColor: [30, 41, 59],
-      textColor: [255, 255, 255],
-      fontSize: 7.5,
-      fontStyle: 'bold',
-      halign: 'center',
-    },
+    headStyles: DARK_HEAD_STYLE,
     bodyStyles: {
       fontSize: 6.8,
     },
@@ -673,7 +671,7 @@ export function exportCashflowByAccountPdf(data: AccountSummaryPdfData) {
       13: { cellWidth: 16, halign: 'right' },
       14: { cellWidth: 20, halign: 'right', fontStyle: 'bold' },
     },
-    margin: { top: 16, left: 14, right: 14, bottom: 16 },
+    margin: PDF_MARGIN,
   });
 
   addPdfHeaderAndFooter(
@@ -688,8 +686,7 @@ export function exportCashflowByAccountPdf(data: AccountSummaryPdfData) {
 
 export function exportYoYComparisonPdf(data: YoYComparisonPdfData) {
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
-  const fmt = (v: number, showPlus = false) =>
-    formatCurrency(v, data.currency, { wholeDollars: true, showPlus });
+  const fmt = createPdfFormatter(data.currency);
 
   const validPriors = data.activeComparedYears.filter((y) => y !== data.focusYear);
   const filterLines = [
@@ -831,18 +828,12 @@ export function exportYoYComparisonPdf(data: YoYComparisonPdfData) {
     head: tableHead,
     body: tableBody,
     theme: 'grid',
-    headStyles: {
-      fillColor: [30, 41, 59],
-      textColor: [255, 255, 255],
-      fontSize: 7.5,
-      fontStyle: 'bold',
-      halign: 'center',
-    },
+    headStyles: DARK_HEAD_STYLE,
     bodyStyles: {
       fontSize: 7,
     },
     columnStyles: dynamicColumnStyles,
-    margin: { top: 16, left: 14, right: 14, bottom: 16 },
+    margin: PDF_MARGIN,
   });
 
   addPdfHeaderAndFooter(

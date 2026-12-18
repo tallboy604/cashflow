@@ -1,4 +1,5 @@
 import { Category, Transaction } from '../types/finance';
+import { groupCategoriesByFlow } from './categories';
 
 export interface CategoryYearStat {
   year: number;
@@ -155,41 +156,76 @@ export function computeCategoryMultiYearComparison(
     }
   }
 
-  const buildRowsForFlow = (flow: 'income' | 'expense'): CategoryComparisonRow[] => {
-    const childrenByParent = new Map<string, Category[]>();
-    const parents: Category[] = [];
+  const computeComparisonMetrics = (
+    byYear: Map<number, CategoryYearStat>,
+    isUncategorizedRow: boolean
+  ) => {
+    const focusStat = byYear.get(focusYear);
+    const focusAvg = focusStat?.monthlyAvg ?? 0;
+    const prevStat = immediatePriorYear ? byYear.get(immediatePriorYear) : undefined;
+    const prevAvg = prevStat ? prevStat.monthlyAvg : null;
 
-    for (const c of categories) {
-      if (c.type !== flow) continue;
-      if (!c.parentId) {
-        parents.push(c);
-      } else {
-        if (selectedCategoryIds && !selectedCategoryIds.has(c.id)) continue;
-        let list = childrenByParent.get(c.parentId);
-        if (!list) {
-          list = [];
-          childrenByParent.set(c.parentId, list);
-        }
-        list.push(c);
+    let priorSum = 0;
+    let priorCount = 0;
+    for (const py of priorYears) {
+      const st = byYear.get(py);
+      if (st) {
+        priorSum += st.monthlyAvg;
+        priorCount += 1;
       }
     }
+    const priorYearsAvg = priorCount > 0 ? priorSum / priorCount : null;
 
-    const byName = (a: Category, b: Category) =>
-      a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }) ||
-      a.name.localeCompare(b.name);
-    parents.sort(byName);
+    const diffVsPrevYear = prevAvg !== null ? focusAvg - prevAvg : null;
+    const percentChangeVsPrevYear = isUncategorizedRow
+      ? prevAvg !== null && prevAvg > 0.004
+        ? ((focusAvg - prevAvg) / prevAvg) * 100
+        : null
+      : prevAvg !== null && prevAvg > 0.004
+      ? ((focusAvg - prevAvg) / prevAvg) * 100
+      : prevAvg !== null && prevAvg <= 0.004 && focusAvg > 0.004
+      ? 100
+      : prevAvg !== null && prevAvg <= 0.004 && focusAvg <= 0.004
+      ? 0
+      : null;
+
+    const diffVsPriorYearsAvg = priorYearsAvg !== null ? focusAvg - priorYearsAvg : null;
+    const percentChangeVsPriorYearsAvg = isUncategorizedRow
+      ? null
+      : priorYearsAvg !== null && priorYearsAvg > 0.004
+      ? ((focusAvg - priorYearsAvg) / priorYearsAvg) * 100
+      : priorYearsAvg !== null && priorYearsAvg <= 0.004 && focusAvg > 0.004
+      ? 100
+      : null;
+
+    return {
+      focusYearAvg: focusAvg,
+      prevYearAvg: prevAvg,
+      priorYearsAvg,
+      diffVsPrevYear,
+      percentChangeVsPrevYear,
+      diffVsPriorYearsAvg,
+      percentChangeVsPriorYearsAvg,
+    };
+  };
+
+  const buildRowsForFlow = (flow: 'income' | 'expense'): CategoryComparisonRow[] => {
+    const { parents, childrenByParent } = groupCategoriesByFlow(
+      categories,
+      flow,
+      (c) => !selectedCategoryIds || selectedCategoryIds.has(c.id)
+    );
 
     const rows: CategoryComparisonRow[] = [];
 
     for (const parent of parents) {
-      const children = (childrenByParent.get(parent.id) ?? []).sort(byName);
+      const children = childrenByParent.get(parent.id) ?? [];
       const isParentIncluded =
         !selectedCategoryIds ||
         selectedCategoryIds.has(parent.id) ||
         children.length > 0;
       if (!isParentIncluded) continue;
 
-      // Child rows
       const childRows: CategoryComparisonRow[] = [];
       for (const child of children) {
         const byYear = new Map<number, CategoryYearStat>();
@@ -210,49 +246,8 @@ export function computeCategoryMultiYearComparison(
           }
           if (monthlyAvg > maxAvg) maxAvg = monthlyAvg;
 
-          byYear.set(year, {
-            year,
-            total,
-            monthlyAvg,
-            activeMonths,
-            txCount,
-          });
+          byYear.set(year, { year, total, monthlyAvg, activeMonths, txCount });
         }
-
-        const focusStat = byYear.get(focusYear);
-        const focusAvg = focusStat?.monthlyAvg ?? 0;
-        const prevStat = immediatePriorYear ? byYear.get(immediatePriorYear) : undefined;
-        const prevAvg = prevStat ? prevStat.monthlyAvg : null;
-
-        // Prior years average (all prior years selected)
-        let priorSum = 0;
-        let priorCount = 0;
-        for (const py of priorYears) {
-          const st = byYear.get(py);
-          if (st) {
-            priorSum += st.monthlyAvg;
-            priorCount += 1;
-          }
-        }
-        const priorYearsAvg = priorCount > 0 ? priorSum / priorCount : null;
-
-        const diffVsPrev = prevAvg !== null ? focusAvg - prevAvg : null;
-        const pctVsPrev =
-          prevAvg !== null && prevAvg > 0.004
-            ? ((focusAvg - prevAvg) / prevAvg) * 100
-            : prevAvg !== null && prevAvg <= 0.004 && focusAvg > 0.004
-            ? 100
-            : prevAvg !== null && prevAvg <= 0.004 && focusAvg <= 0.004
-            ? 0
-            : null;
-
-        const diffVsPrior = priorYearsAvg !== null ? focusAvg - priorYearsAvg : null;
-        const pctVsPrior =
-          priorYearsAvg !== null && priorYearsAvg > 0.004
-            ? ((focusAvg - priorYearsAvg) / priorYearsAvg) * 100
-            : priorYearsAvg !== null && priorYearsAvg <= 0.004 && focusAvg > 0.004
-            ? 100
-            : null;
 
         childRows.push({
           id: child.id,
@@ -263,13 +258,7 @@ export function computeCategoryMultiYearComparison(
           flow,
           sortOrder: child.sortOrder,
           byYear,
-          focusYearAvg: focusAvg,
-          prevYearAvg: prevAvg,
-          priorYearsAvg,
-          diffVsPrevYear: diffVsPrev,
-          percentChangeVsPrevYear: pctVsPrev,
-          diffVsPriorYearsAvg: diffVsPrior,
-          percentChangeVsPriorYearsAvg: pctVsPrior,
+          ...computeComparisonMetrics(byYear, false),
           hasActivityAnyYear: hasActivityAny,
           hasActivityFocusYear: hasActivityFocus,
           maxMonthlyAvg: maxAvg,
@@ -313,40 +302,6 @@ export function computeCategoryMultiYearComparison(
         });
       }
 
-      const focusStat = parentByYear.get(focusYear);
-      const focusAvg = focusStat?.monthlyAvg ?? 0;
-      const prevStat = immediatePriorYear ? parentByYear.get(immediatePriorYear) : undefined;
-      const prevAvg = prevStat ? prevStat.monthlyAvg : null;
-
-      let priorSum = 0;
-      let priorCount = 0;
-      for (const py of priorYears) {
-        const st = parentByYear.get(py);
-        if (st) {
-          priorSum += st.monthlyAvg;
-          priorCount += 1;
-        }
-      }
-      const priorYearsAvg = priorCount > 0 ? priorSum / priorCount : null;
-
-      const diffVsPrev = prevAvg !== null ? focusAvg - prevAvg : null;
-      const pctVsPrev =
-        prevAvg !== null && prevAvg > 0.004
-          ? ((focusAvg - prevAvg) / prevAvg) * 100
-          : prevAvg !== null && prevAvg <= 0.004 && focusAvg > 0.004
-          ? 100
-          : prevAvg !== null && prevAvg <= 0.004 && focusAvg <= 0.004
-          ? 0
-          : null;
-
-      const diffVsPrior = priorYearsAvg !== null ? focusAvg - priorYearsAvg : null;
-      const pctVsPrior =
-        priorYearsAvg !== null && priorYearsAvg > 0.004
-          ? ((focusAvg - priorYearsAvg) / priorYearsAvg) * 100
-          : priorYearsAvg !== null && priorYearsAvg <= 0.004 && focusAvg > 0.004
-          ? 100
-          : null;
-
       rows.push({
         id: parent.id,
         name: parent.name,
@@ -356,13 +311,7 @@ export function computeCategoryMultiYearComparison(
         flow,
         sortOrder: parent.sortOrder,
         byYear: parentByYear,
-        focusYearAvg: focusAvg,
-        prevYearAvg: prevAvg,
-        priorYearsAvg,
-        diffVsPrevYear: diffVsPrev,
-        percentChangeVsPrevYear: pctVsPrev,
-        diffVsPriorYearsAvg: diffVsPrior,
-        percentChangeVsPriorYearsAvg: pctVsPrior,
+        ...computeComparisonMetrics(parentByYear, false),
         hasActivityAnyYear: parentHasActivityAny,
         hasActivityFocusYear: parentHasActivityFocus,
         maxMonthlyAvg: parentMaxAvg,
@@ -400,27 +349,6 @@ export function computeCategoryMultiYearComparison(
     }
 
     if (anyUncat) {
-      const focusStat = uncatByYear.get(focusYear);
-      const focusAvg = focusStat?.monthlyAvg ?? 0;
-      const prevStat = immediatePriorYear ? uncatByYear.get(immediatePriorYear) : undefined;
-      const prevAvg = prevStat ? prevStat.monthlyAvg : null;
-
-      let priorSum = 0;
-      let priorCount = 0;
-      for (const py of priorYears) {
-        const st = uncatByYear.get(py);
-        if (st) {
-          priorSum += st.monthlyAvg;
-          priorCount += 1;
-        }
-      }
-      const priorYearsAvg = priorCount > 0 ? priorSum / priorCount : null;
-      const diffVsPrev = prevAvg !== null ? focusAvg - prevAvg : null;
-      const pctVsPrev =
-        prevAvg !== null && prevAvg > 0.004
-          ? ((focusAvg - prevAvg) / prevAvg) * 100
-          : null;
-
       rows.push({
         id: `uncategorized_${flow}`,
         name: flow === 'income' ? 'Uncategorized Income' : 'Uncategorized Expenses',
@@ -431,13 +359,7 @@ export function computeCategoryMultiYearComparison(
         flow,
         sortOrder: 9999,
         byYear: uncatByYear,
-        focusYearAvg: focusAvg,
-        prevYearAvg: prevAvg,
-        priorYearsAvg,
-        diffVsPrevYear: diffVsPrev,
-        percentChangeVsPrevYear: pctVsPrev,
-        diffVsPriorYearsAvg: priorYearsAvg !== null ? focusAvg - priorYearsAvg : null,
-        percentChangeVsPriorYearsAvg: null,
+        ...computeComparisonMetrics(uncatByYear, true),
         hasActivityAnyYear: anyUncat,
         hasActivityFocusYear: focusUncat,
         maxMonthlyAvg: uncatMaxAvg,

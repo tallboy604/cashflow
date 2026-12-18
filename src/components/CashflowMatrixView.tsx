@@ -1,24 +1,14 @@
 import { useMemo, useState } from 'react';
-import {
-  ChevronDown,
-  ChevronRight,
-  Upload,
-} from 'lucide-react';
-import {
-  Category,
-  DrillDownContext,
-  FlowType,
-  Transaction,
-} from '../types/finance';
+import { ChevronDown, ChevronRight } from 'lucide-react';
+import { useCopyToClipboard } from '../hooks/useCopyToClipboard';
+import { Category, DrillDownContext, FlowType, Transaction } from '../types/finance';
 import { computeAnnualCashflow, MatrixRow } from '../utils/cashflowMatrix';
-import {
-  formatCurrency,
-  FULL_MONTH_NAMES,
-  MONTH_NAMES,
-} from '../utils/defaults';
+import { formatCurrency, FULL_MONTH_NAMES, MONTH_NAMES } from '../utils/defaults';
 import { exportCashflowByCategoryPdf } from '../utils/reportPdfExport';
-import { TopCategoryMonthlyBarChart } from './TopCategoryMonthlyBarChart';
+import { downloadCsvRows, serializeDelimitedRows } from '../utils/tabularExport';
 import { ReportActionsBar } from './ReportActionsBar';
+import { ReportEmptyState } from './ReportEmptyState';
+import { TopCategoryMonthlyBarChart } from './TopCategoryMonthlyBarChart';
 
 interface CashflowMatrixViewProps {
   yearTransactions: Transaction[];
@@ -32,6 +22,196 @@ interface CashflowMatrixViewProps {
   onOpenImport: () => void;
   onGoToUncategorized: () => void;
   hideTitle?: boolean;
+}
+
+interface MatrixFlowSectionProps {
+  variant: 'income' | 'expense';
+  title: string;
+  emptyLabel: string;
+  totalLabel: string;
+  rows: MatrixRow[];
+  monthTotals: number[];
+  grandTotal: number;
+  activeMonthCount: number;
+  expandedParents: Set<string>;
+  onToggleParent: (id: string) => void;
+  onOpenCellDrillDown: (row: MatrixRow, monthIdx: number | null) => void;
+  fmt: (amount: number, showPlus?: boolean) => string;
+}
+
+function MatrixFlowSection({
+  variant,
+  title,
+  emptyLabel,
+  totalLabel,
+  rows,
+  monthTotals,
+  grandTotal,
+  activeMonthCount,
+  expandedParents,
+  onToggleParent,
+  onOpenCellDrillDown,
+  fmt,
+}: MatrixFlowSectionProps) {
+  const isIncome = variant === 'income';
+  const sectionHeaderRowClass = isIncome
+    ? 'bg-emerald-50/50 dark:bg-emerald-950/20'
+    : 'bg-slate-100/70 dark:bg-slate-800/40';
+  const sectionHeaderCellClass = isIncome
+    ? 'text-emerald-800 dark:text-emerald-400'
+    : 'text-slate-700 dark:text-slate-300';
+  const monthValueClass = isIncome
+    ? 'text-emerald-700 dark:text-emerald-400 hover:underline'
+    : 'text-slate-800 dark:text-slate-200 hover:text-blue-600 dark:hover:text-blue-400 hover:underline';
+  const avgCellClass = isIncome
+    ? 'text-emerald-700/90 dark:text-emerald-400/90'
+    : 'text-slate-700 dark:text-slate-300';
+  const rowTotalBtnClass = isIncome
+    ? 'text-emerald-700 dark:text-emerald-400 hover:underline'
+    : 'text-slate-900 dark:text-slate-100 hover:text-blue-600 dark:hover:text-blue-400 hover:underline';
+  const totalMonthClass = isIncome
+    ? 'text-emerald-700 dark:text-emerald-400'
+    : 'text-slate-900 dark:text-slate-100';
+  const totalAvgClass = isIncome
+    ? 'text-emerald-700 dark:text-emerald-400'
+    : 'text-slate-800 dark:text-slate-200';
+  const totalGrandClass = isIncome
+    ? 'text-emerald-700 dark:text-emerald-300'
+    : 'text-slate-950 dark:text-white';
+
+  return (
+    <>
+      <tr className={sectionHeaderRowClass}>
+        <td
+          colSpan={15}
+          className={`py-1.5 px-3.5 text-[11px] font-semibold uppercase tracking-wider ${sectionHeaderCellClass}`}
+        >
+          {title}
+        </td>
+      </tr>
+
+      {rows.length === 0 ? (
+        <tr>
+          <td colSpan={15} className="py-3 px-3.5 text-xs text-slate-400 dark:text-slate-500">
+            {emptyLabel}
+          </td>
+        </tr>
+      ) : (
+        rows.map((row) => {
+          if (row.isChild && row.parentId && !expandedParents.has(row.parentId)) {
+            return null;
+          }
+          const isExpanded = expandedParents.has(row.id);
+          return (
+            <tr
+              key={row.id}
+              className="hover:bg-slate-50/80 dark:hover:bg-slate-800/30 transition-colors"
+            >
+              <td className="sticky left-0 z-10 bg-white dark:bg-[#161D22] py-1.5 pl-3.5 pr-2 border-r border-slate-200/70 dark:border-slate-800">
+                <div className="flex items-center">
+                  {row.isParent ? (
+                    <button
+                      type="button"
+                      onClick={() => onToggleParent(row.id)}
+                      aria-label={`Toggle ${row.name} sub-categories`}
+                      className="-ml-1.5 mr-0.5 p-0.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 shrink-0"
+                    >
+                      {isExpanded ? (
+                        <ChevronDown className="w-3.5 h-3.5" />
+                      ) : (
+                        <ChevronRight className="w-3.5 h-3.5" />
+                      )}
+                    </button>
+                  ) : row.isChild ? (
+                    <span className="pl-7 pr-1 text-slate-400 shrink-0">↳</span>
+                  ) : (
+                    <span className="w-4 shrink-0" />
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => onOpenCellDrillDown(row, null)}
+                    className={`text-left truncate hover:text-blue-600 dark:hover:text-blue-400 ${
+                      row.isChild
+                        ? 'text-slate-600 dark:text-slate-300'
+                        : row.isUncategorized
+                        ? 'text-amber-700 dark:text-amber-400 font-medium'
+                        : 'font-medium text-slate-900 dark:text-slate-100'
+                    }`}
+                  >
+                    {row.name}
+                  </button>
+                </div>
+              </td>
+
+              {row.months.map((val, mIdx) => (
+                <td key={mIdx} className="py-1.5 px-1.5 text-right font-mono tabular-nums">
+                  {Math.abs(val) > 0.004 ? (
+                    <button
+                      type="button"
+                      onClick={() => onOpenCellDrillDown(row, mIdx)}
+                      className={monthValueClass}
+                    >
+                      {fmt(val)}
+                    </button>
+                  ) : (
+                    <span className="text-slate-300 dark:text-slate-700">—</span>
+                  )}
+                </td>
+              ))}
+
+              <td
+                className={`py-1.5 px-2.5 text-right font-mono tabular-nums font-medium ${avgCellClass} bg-slate-50/80 dark:bg-slate-900/35 border-l-2 border-slate-300 dark:border-slate-700 whitespace-nowrap`}
+              >
+                {Math.abs(row.yearTotal) > 0.004 ? (
+                  fmt(row.yearTotal / activeMonthCount)
+                ) : (
+                  <span className="text-slate-300 dark:text-slate-700">—</span>
+                )}
+              </td>
+
+              <td className="py-1.5 pl-2.5 pr-3.5 text-right font-mono tabular-nums font-bold bg-blue-50/40 dark:bg-blue-950/20 border-l border-slate-200 dark:border-slate-700">
+                {Math.abs(row.yearTotal) > 0.004 ? (
+                  <button
+                    type="button"
+                    onClick={() => onOpenCellDrillDown(row, null)}
+                    className={rowTotalBtnClass}
+                  >
+                    {fmt(row.yearTotal)}
+                  </button>
+                ) : (
+                  <span className="text-slate-300 dark:text-slate-700">—</span>
+                )}
+              </td>
+            </tr>
+          );
+        })
+      )}
+
+      <tr className="bg-slate-50/90 dark:bg-slate-900/50 font-semibold border-t border-slate-200 dark:border-slate-700">
+        <td className="sticky left-0 z-10 bg-slate-50 dark:bg-[#13191D] py-2 pl-3.5 pr-2 text-slate-900 dark:text-slate-100 border-r border-slate-200/70 dark:border-slate-800">
+          {totalLabel}
+        </td>
+        {monthTotals.map((val, mIdx) => (
+          <td
+            key={mIdx}
+            className={`py-2 px-1.5 text-right font-mono tabular-nums ${totalMonthClass}`}
+          >
+            {val > 0.004 ? fmt(val) : '—'}
+          </td>
+        ))}
+        <td
+          className={`py-2 px-2.5 text-right font-mono tabular-nums font-semibold ${totalAvgClass} bg-slate-100 dark:bg-slate-800/70 border-l-2 border-slate-300 dark:border-slate-700 whitespace-nowrap`}
+        >
+          {fmt(grandTotal / activeMonthCount)}
+        </td>
+        <td
+          className={`py-2 pl-2.5 pr-3.5 text-right font-mono tabular-nums font-bold ${totalGrandClass} bg-blue-50/80 dark:bg-blue-950/35 border-l border-slate-200 dark:border-slate-700`}
+        >
+          {fmt(grandTotal)}
+        </td>
+      </tr>
+    </>
+  );
 }
 
 export function CashflowMatrixView({
@@ -52,7 +232,7 @@ export function CashflowMatrixView({
   const [expandedParents, setExpandedParents] = useState<Set<string>>(() => {
     return new Set(categories.filter((c) => !c.parentId).map((c) => c.id));
   });
-  const [copiedTsv, setCopiedTsv] = useState(false);
+  const { copied: copiedTsv, copyText } = useCopyToClipboard();
   const [hideInactiveCategories, setHideInactiveCategories] = useState(true);
 
   const {
@@ -119,31 +299,19 @@ export function CashflowMatrixView({
     setExpandedParents(hasExpandedParents ? new Set() : new Set(allParentIds));
   };
 
-  const buildCsvOrTsv = (sep: '\t' | ',') => {
-    const esc = (val: string | number) => {
-      const s = String(val);
-      if (sep === ',' && (s.includes(',') || s.includes('"'))) {
-        return `"${s.replace(/"/g, '""')}"`;
-      }
-      return s;
-    };
-    const header = ['Section', 'Category', ...MONTH_NAMES, 'Monthly Avg', 'Year Total']
-      .map(esc)
-      .join(sep);
-    const lines = [header];
+  const buildExportRows = (): Array<Array<string | number>> => {
+    const rows: Array<Array<string | number>> = [
+      ['Section', 'Category', ...MONTH_NAMES, 'Monthly Avg', 'Year Total'],
+    ];
 
     const pushRow = (section: string, name: string, months: number[], total: number) => {
-      lines.push(
-        [
-          section,
-          name,
-          ...months.map((v) => v.toFixed(2)),
-          (total / activeMonthCount).toFixed(2),
-          total.toFixed(2),
-        ]
-          .map(esc)
-          .join(sep)
-      );
+      rows.push([
+        section,
+        name,
+        ...months.map((v) => v.toFixed(2)),
+        (total / activeMonthCount).toFixed(2),
+        total.toFixed(2),
+      ]);
     };
 
     for (const r of displayedIncomeRows) {
@@ -157,27 +325,15 @@ export function CashflowMatrixView({
     pushRow('Expense', 'Total Expenses', expenseMonthTotals, totalExpenses);
     pushRow('Summary', 'Net Cashflow', netMonthTotals, netCashflow);
 
-    return lines.join('\n');
+    return rows;
   };
 
-  const handleCopyTsv = async () => {
-    try {
-      await navigator.clipboard.writeText(buildCsvOrTsv('\t'));
-      setCopiedTsv(true);
-      setTimeout(() => setCopiedTsv(false), 2200);
-    } catch {
-      // Fallback ignored
-    }
+  const handleCopyTsv = () => {
+    void copyText(serializeDelimitedRows(buildExportRows(), '\t'));
   };
 
   const handleDownloadCsv = () => {
-    const blob = new Blob([buildCsvOrTsv(',')], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `cashflow-${activeYear}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadCsvRows(buildExportRows(), `cashflow-${activeYear}.csv`);
   };
 
   const handleExportPdf = () => {
@@ -241,32 +397,14 @@ export function CashflowMatrixView({
 
   if (!hasTransactions) {
     return (
-      <div className="space-y-6">
-        <div>
-          <h1 className="font-display font-bold text-2xl text-slate-900 dark:text-slate-50 tracking-tight">
-            Category Cashflow
-          </h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            Category × month cashflow breakdown and spreadsheet export
-          </p>
-        </div>
-        <div className="bg-white dark:bg-[#161D22] border border-slate-200 dark:border-slate-800 rounded-2xl p-10 text-center space-y-4">
-          <h2 className="font-display font-semibold text-lg text-slate-900 dark:text-slate-100">
-            Import your statements to build your cashflow matrix
-          </h2>
-          <p className="text-sm text-slate-500 dark:text-slate-400 max-w-md mx-auto">
-            Once you import WealthSimple CSV or bank QFX files, your monthly category totals, averages, and drill-down cells appear here automatically.
-          </p>
-          <button
-            type="button"
-            onClick={onOpenImport}
-            className="min-h-[44px] px-5 py-2.5 rounded-xl text-sm font-medium bg-blue-600 hover:bg-blue-700 text-white inline-flex items-center gap-2 transition-colors"
-          >
-            <Upload className="w-4 h-4" />
-            Import CSV / QFX
-          </button>
-        </div>
-      </div>
+      <ReportEmptyState
+        heading="Category Cashflow"
+        subheading="Category × month cashflow breakdown and spreadsheet export"
+        promptTitle="Import your statements to build your cashflow matrix"
+        promptDescription="Once you import WealthSimple CSV or bank QFX files, your monthly category totals, averages, and drill-down cells appear here automatically."
+        ctaLabel="Import CSV / QFX"
+        onOpenImport={onOpenImport}
+      />
     );
   }
 
@@ -352,265 +490,35 @@ export function CashflowMatrixView({
             </thead>
 
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
-              {/* INCOME SECTION HEADER */}
-              <tr className="bg-emerald-50/50 dark:bg-emerald-950/20">
-                <td
-                  colSpan={15}
-                  className="py-1.5 px-3.5 text-[11px] font-semibold uppercase tracking-wider text-emerald-800 dark:text-emerald-400"
-                >
-                  Income
-                </td>
-              </tr>
+              <MatrixFlowSection
+                variant="income"
+                title="Income"
+                emptyLabel={`No active income categories in ${activeYear}.`}
+                totalLabel="Total Income"
+                rows={displayedIncomeRows}
+                monthTotals={incomeMonthTotals}
+                grandTotal={totalIncome}
+                activeMonthCount={activeMonthCount}
+                expandedParents={expandedParents}
+                onToggleParent={toggleParent}
+                onOpenCellDrillDown={openCellDrillDown}
+                fmt={fmt}
+              />
 
-              {displayedIncomeRows.length === 0 ? (
-                <tr>
-                  <td
-                    colSpan={15}
-                    className="py-3 px-3.5 text-xs text-slate-400 dark:text-slate-500"
-                  >
-                    No active income categories in {activeYear}.
-                  </td>
-                </tr>
-              ) : (
-                displayedIncomeRows.map((row) => {
-                  if (row.isChild && row.parentId && !expandedParents.has(row.parentId)) {
-                    return null;
-                  }
-                  const isExpanded = expandedParents.has(row.id);
-                  return (
-                    <tr
-                      key={row.id}
-                      className="hover:bg-slate-50/80 dark:hover:bg-slate-800/30 transition-colors"
-                    >
-                      <td className="sticky left-0 z-10 bg-white dark:bg-[#161D22] py-1.5 pl-3.5 pr-2 border-r border-slate-200/70 dark:border-slate-800">
-                        <div className="flex items-center">
-                          {row.isParent ? (
-                            <button
-                              type="button"
-                              onClick={() => toggleParent(row.id)}
-                              aria-label={`Toggle ${row.name} sub-categories`}
-                              className="-ml-1.5 mr-0.5 p-0.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 shrink-0"
-                            >
-                              {isExpanded ? (
-                                <ChevronDown className="w-3.5 h-3.5" />
-                              ) : (
-                                <ChevronRight className="w-3.5 h-3.5" />
-                              )}
-                            </button>
-                          ) : row.isChild ? (
-                            <span className="pl-7 pr-1 text-slate-400 shrink-0">↳</span>
-                          ) : (
-                            <span className="w-4 shrink-0" />
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => openCellDrillDown(row, null)}
-                            className={`text-left truncate hover:text-blue-600 dark:hover:text-blue-400 ${
-                              row.isChild
-                                ? 'text-slate-600 dark:text-slate-300'
-                                : row.isUncategorized
-                                ? 'text-amber-700 dark:text-amber-400 font-medium'
-                                : 'font-medium text-slate-900 dark:text-slate-100'
-                            }`}
-                          >
-                            {row.name}
-                          </button>
-                        </div>
-                      </td>
-
-                      {row.months.map((val, mIdx) => (
-                        <td
-                          key={mIdx}
-                          className="py-1.5 px-1.5 text-right font-mono tabular-nums"
-                        >
-                          {Math.abs(val) > 0.004 ? (
-                            <button
-                              type="button"
-                              onClick={() => openCellDrillDown(row, mIdx)}
-                              className="text-emerald-700 dark:text-emerald-400 hover:underline"
-                            >
-                              {fmt(val)}
-                            </button>
-                          ) : (
-                            <span className="text-slate-300 dark:text-slate-700">—</span>
-                          )}
-                        </td>
-                      ))}
-
-                      <td className="py-1.5 px-2.5 text-right font-mono tabular-nums font-medium text-emerald-700/90 dark:text-emerald-400/90 bg-slate-50/80 dark:bg-slate-900/35 border-l-2 border-slate-300 dark:border-slate-700 whitespace-nowrap">
-                        {Math.abs(row.yearTotal) > 0.004
-                          ? fmt(row.yearTotal / activeMonthCount)
-                          : <span className="text-slate-300 dark:text-slate-700">—</span>}
-                      </td>
-
-                      <td className="py-1.5 pl-2.5 pr-3.5 text-right font-mono tabular-nums font-bold bg-blue-50/40 dark:bg-blue-950/20 border-l border-slate-200 dark:border-slate-700">
-                        {Math.abs(row.yearTotal) > 0.004 ? (
-                          <button
-                            type="button"
-                            onClick={() => openCellDrillDown(row, null)}
-                            className="text-emerald-700 dark:text-emerald-400 hover:underline"
-                          >
-                            {fmt(row.yearTotal)}
-                          </button>
-                        ) : (
-                          <span className="text-slate-300 dark:text-slate-700">—</span>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-
-              {/* TOTAL INCOME ROW */}
-              <tr className="bg-slate-50/90 dark:bg-slate-900/50 font-semibold border-t border-slate-200 dark:border-slate-700">
-                <td className="sticky left-0 z-10 bg-slate-50 dark:bg-[#13191D] py-2 pl-3.5 pr-2 text-slate-900 dark:text-slate-100 border-r border-slate-200/70 dark:border-slate-800">
-                  Total Income
-                </td>
-                {incomeMonthTotals.map((val, mIdx) => (
-                  <td
-                    key={mIdx}
-                    className="py-2 px-1.5 text-right font-mono tabular-nums text-emerald-700 dark:text-emerald-400"
-                  >
-                    {val > 0.004 ? fmt(val) : '—'}
-                  </td>
-                ))}
-                <td className="py-2 px-2.5 text-right font-mono tabular-nums font-semibold text-emerald-700 dark:text-emerald-400 bg-slate-100 dark:bg-slate-800/70 border-l-2 border-slate-300 dark:border-slate-700 whitespace-nowrap">
-                  {fmt(totalIncome / activeMonthCount)}
-                </td>
-                <td className="py-2 pl-2.5 pr-3.5 text-right font-mono tabular-nums font-bold text-emerald-700 dark:text-emerald-300 bg-blue-50/80 dark:bg-blue-950/35 border-l border-slate-200 dark:border-slate-700">
-                  {fmt(totalIncome)}
-                </td>
-              </tr>
-
-              {/* EXPENSES SECTION HEADER */}
-              <tr className="bg-slate-100/70 dark:bg-slate-800/40">
-                <td
-                  colSpan={15}
-                  className="py-1.5 px-3.5 text-[11px] font-semibold uppercase tracking-wider text-slate-700 dark:text-slate-300"
-                >
-                  Expenses
-                </td>
-              </tr>
-
-              {displayedExpenseRows.length === 0 ? (
-                <tr>
-                  <td
-                    colSpan={15}
-                    className="py-3 px-3.5 text-xs text-slate-400 dark:text-slate-500"
-                  >
-                    No active expense categories in {activeYear}.
-                  </td>
-                </tr>
-              ) : (
-                displayedExpenseRows.map((row) => {
-                  if (row.isChild && row.parentId && !expandedParents.has(row.parentId)) {
-                    return null;
-                  }
-                  const isExpanded = expandedParents.has(row.id);
-                  return (
-                    <tr
-                      key={row.id}
-                      className="hover:bg-slate-50/80 dark:hover:bg-slate-800/30 transition-colors"
-                    >
-                      <td className="sticky left-0 z-10 bg-white dark:bg-[#161D22] py-1.5 pl-3.5 pr-2 border-r border-slate-200/70 dark:border-slate-800">
-                        <div className="flex items-center">
-                          {row.isParent ? (
-                            <button
-                              type="button"
-                              onClick={() => toggleParent(row.id)}
-                              aria-label={`Toggle ${row.name} sub-categories`}
-                              className="-ml-1.5 mr-0.5 p-0.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 shrink-0"
-                            >
-                              {isExpanded ? (
-                                <ChevronDown className="w-3.5 h-3.5" />
-                              ) : (
-                                <ChevronRight className="w-3.5 h-3.5" />
-                              )}
-                            </button>
-                          ) : row.isChild ? (
-                            <span className="pl-7 pr-1 text-slate-400 shrink-0">↳</span>
-                          ) : (
-                            <span className="w-4 shrink-0" />
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => openCellDrillDown(row, null)}
-                            className={`text-left truncate hover:text-blue-600 dark:hover:text-blue-400 ${
-                              row.isChild
-                                ? 'text-slate-600 dark:text-slate-300'
-                                : row.isUncategorized
-                                ? 'text-amber-700 dark:text-amber-400 font-medium'
-                                : 'font-medium text-slate-900 dark:text-slate-100'
-                            }`}
-                          >
-                            {row.name}
-                          </button>
-                        </div>
-                      </td>
-
-                      {row.months.map((val, mIdx) => (
-                        <td
-                          key={mIdx}
-                          className="py-1.5 px-1.5 text-right font-mono tabular-nums"
-                        >
-                          {Math.abs(val) > 0.004 ? (
-                            <button
-                              type="button"
-                              onClick={() => openCellDrillDown(row, mIdx)}
-                              className="text-slate-800 dark:text-slate-200 hover:text-blue-600 dark:hover:text-blue-400 hover:underline"
-                            >
-                              {fmt(val)}
-                            </button>
-                          ) : (
-                            <span className="text-slate-300 dark:text-slate-700">—</span>
-                          )}
-                        </td>
-                      ))}
-
-                      <td className="py-1.5 px-2.5 text-right font-mono tabular-nums font-medium text-slate-700 dark:text-slate-300 bg-slate-50/80 dark:bg-slate-900/35 border-l-2 border-slate-300 dark:border-slate-700 whitespace-nowrap">
-                        {Math.abs(row.yearTotal) > 0.004
-                          ? fmt(row.yearTotal / activeMonthCount)
-                          : <span className="text-slate-300 dark:text-slate-700">—</span>}
-                      </td>
-
-                      <td className="py-1.5 pl-2.5 pr-3.5 text-right font-mono tabular-nums font-bold bg-blue-50/40 dark:bg-blue-950/20 border-l border-slate-200 dark:border-slate-700">
-                        {Math.abs(row.yearTotal) > 0.004 ? (
-                          <button
-                            type="button"
-                            onClick={() => openCellDrillDown(row, null)}
-                            className="text-slate-900 dark:text-slate-100 hover:text-blue-600 dark:hover:text-blue-400 hover:underline"
-                          >
-                            {fmt(row.yearTotal)}
-                          </button>
-                        ) : (
-                          <span className="text-slate-300 dark:text-slate-700">—</span>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-
-              {/* TOTAL EXPENSES ROW */}
-              <tr className="bg-slate-50/90 dark:bg-slate-900/50 font-semibold border-t border-slate-200 dark:border-slate-700">
-                <td className="sticky left-0 z-10 bg-slate-50 dark:bg-[#13191D] py-2 pl-3.5 pr-2 text-slate-900 dark:text-slate-100 border-r border-slate-200/70 dark:border-slate-800">
-                  Total Expenses
-                </td>
-                {expenseMonthTotals.map((val, mIdx) => (
-                  <td
-                    key={mIdx}
-                    className="py-2 px-1.5 text-right font-mono tabular-nums text-slate-900 dark:text-slate-100"
-                  >
-                    {val > 0.004 ? fmt(val) : '—'}
-                  </td>
-                ))}
-                <td className="py-2 px-2.5 text-right font-mono tabular-nums font-semibold text-slate-800 dark:text-slate-200 bg-slate-100 dark:bg-slate-800/70 border-l-2 border-slate-300 dark:border-slate-700 whitespace-nowrap">
-                  {fmt(totalExpenses / activeMonthCount)}
-                </td>
-                <td className="py-2 pl-2.5 pr-3.5 text-right font-mono tabular-nums font-bold text-slate-950 dark:text-white bg-blue-50/80 dark:bg-blue-950/35 border-l border-slate-200 dark:border-slate-700">
-                  {fmt(totalExpenses)}
-                </td>
-              </tr>
+              <MatrixFlowSection
+                variant="expense"
+                title="Expenses"
+                emptyLabel={`No active expense categories in ${activeYear}.`}
+                totalLabel="Total Expenses"
+                rows={displayedExpenseRows}
+                monthTotals={expenseMonthTotals}
+                grandTotal={totalExpenses}
+                activeMonthCount={activeMonthCount}
+                expandedParents={expandedParents}
+                onToggleParent={toggleParent}
+                onOpenCellDrillDown={openCellDrillDown}
+                fmt={fmt}
+              />
 
               {/* NET CASHFLOW ROW */}
               <tr className="bg-blue-50/70 dark:bg-blue-950/30 font-bold border-t-2 border-slate-200 dark:border-slate-700">

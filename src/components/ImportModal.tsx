@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
@@ -104,6 +104,8 @@ export function ImportModal({
       abortControllerRef.current = null;
     }
   };
+
+  useEffect(() => abortOngoingParse, []);
 
   const resetState = () => {
     abortOngoingParse();

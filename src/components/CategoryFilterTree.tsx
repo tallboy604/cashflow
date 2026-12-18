@@ -1,5 +1,6 @@
-import { useMemo } from 'react';
+import React, { useMemo } from 'react';
 import { Category, FlowType } from '../types/finance';
+import { compareCategoriesByName } from '../utils/categories';
 
 export const UNCATEGORIZED_FILTER_ID = '__UNCATEGORIZED__';
 
@@ -120,16 +121,12 @@ export function CategoryFilterTree({
       allIds.add(UNCATEGORIZED_FILTER_ID);
     }
 
-    const byName = (a: Category, b: Category) =>
-      a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }) ||
-      a.name.localeCompare(b.name);
-
-    inc.sort(byName);
-    exp.sort(byName);
-    exc.sort(byName);
+    inc.sort(compareCategoriesByName);
+    exp.sort(compareCategoriesByName);
+    exc.sort(compareCategoriesByName);
 
     for (const [, list] of childrenMap) {
-      list.sort(byName);
+      list.sort(compareCategoriesByName);
     }
 
     // Assign consistent color dots matching the Categories by Month filter UI
@@ -241,120 +238,6 @@ export function CategoryFilterTree({
     return result;
   };
 
-  const renderParentGroup = (parent: Category) => {
-    const descendants = flattenDescendants(parent.id);
-    const hasChildren = descendants.length > 0;
-    const subtreeIds = hasChildren ? getSubtreeIds(parent.id) : [parent.id];
-    const selectedInSubtree = subtreeIds.filter((id) => selectedCategoryIds.has(id)).length;
-    const parentState: 'selected' | 'partial' | 'unselected' =
-      selectedInSubtree === subtreeIds.length
-        ? 'selected'
-        : selectedInSubtree > 0
-        ? 'partial'
-        : 'unselected';
-    const parentColor = colorByCatId.get(parent.id) ?? EXCLUDED_DOT_COLOR;
-
-    return (
-      <div key={parent.id} className="space-y-1.5">
-        <div>
-          <button
-            type="button"
-            onClick={() =>
-              hasChildren ? toggleCategoryBranch(parent.id) : toggleSingleCategory(parent.id)
-            }
-            title={
-              hasChildren
-                ? `${parent.name} (${selectedInSubtree}/${subtreeIds.length} selected)`
-                : parent.name
-            }
-            className={`${filterButtonClass(parentState, false)} inline-flex items-center gap-1.5 text-left`}
-          >
-            <span
-              className={`w-2 h-2 rounded-xs shrink-0 ${
-                parentState === 'unselected' ? 'opacity-45' : ''
-              }`}
-              style={{ backgroundColor: parentColor }}
-            />
-            <span className="truncate max-w-[180px]">{parent.name}</span>
-            {hasChildren && (
-              <span className="text-[10px] font-mono tabular-nums opacity-70 shrink-0">
-                {selectedInSubtree}/{subtreeIds.length}
-              </span>
-            )}
-          </button>
-        </div>
-
-        {hasChildren && (
-          <div className="ml-2.5 pl-2.5 border-l border-slate-200 dark:border-slate-700/80 flex flex-wrap gap-1.5">
-            {descendants.map((ch) => {
-              const isSelected = selectedCategoryIds.has(ch.id);
-              const chColor = colorByCatId.get(ch.id) ?? parentColor;
-              return (
-                <button
-                  key={ch.id}
-                  type="button"
-                  onClick={() => toggleSingleCategory(ch.id)}
-                  title={`${parent.name} › ${ch.name} (${isSelected ? 'Selected' : 'Unselected'})`}
-                  className={`${filterButtonClass(isSelected ? 'selected' : 'unselected', true)} inline-flex items-center gap-1.5 text-left`}
-                >
-                  <span
-                    className={`w-2 h-2 rounded-xs shrink-0 ${isSelected ? '' : 'opacity-45'}`}
-                    style={{ backgroundColor: chColor }}
-                  />
-                  <span className="truncate max-w-[180px]">{ch.name}</span>
-                </button>
-              );
-            })}
-          </div>
-        )}
-      </div>
-    );
-  };
-
-  const renderFlowSection = (
-    title: string,
-    flow: FlowType,
-    parents: Category[],
-    emptyLabel: string,
-    extraContent?: React.ReactNode
-  ) => (
-    <div className="space-y-2 pt-2.5 border-t border-slate-100 dark:border-slate-800/80 first:pt-0 first:border-t-0">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
-          {title}
-        </span>
-        {parents.length > 0 && (
-          <div className="flex items-center gap-1.5 text-[11px]">
-            <button
-              type="button"
-              onClick={() => selectAllInFlow(flow)}
-              className="px-1 py-0.5 rounded font-medium text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
-            >
-              Select all
-            </button>
-            <span className="text-slate-300 dark:text-slate-700">·</span>
-            <button
-              type="button"
-              onClick={() => clearAllInFlow(flow)}
-              className="px-1 py-0.5 rounded font-medium text-slate-500 dark:text-slate-400 hover:underline cursor-pointer"
-            >
-              Clear
-            </button>
-          </div>
-        )}
-      </div>
-
-      {parents.length > 0 || extraContent ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 items-start">
-          {parents.map((p) => renderParentGroup(p))}
-          {extraContent}
-        </div>
-      ) : (
-        <p className="text-[11px] text-slate-400">{emptyLabel}</p>
-      )}
-    </div>
-  );
-
   const isUncategorizedSelected = selectedCategoryIds.has(UNCATEGORIZED_FILTER_ID);
 
   return (
@@ -391,36 +274,244 @@ export function CategoryFilterTree({
 
       {/* Flow-Grouped Compact Horizontal-Wrap Grids */}
       <div className="space-y-2.5">
-        {renderFlowSection('Expenses', 'expense', expenseParents, 'No expense categories')}
-        {renderFlowSection('Income', 'income', incomeParents, 'No income categories')}
-        {(includeExcluded || includeUncategorized) &&
-          renderFlowSection(
-            includeExcluded ? 'Excluded & Other' : 'Other',
-            'excluded',
-            includeExcluded ? excludedParents : [],
-            'No other categories',
-            includeUncategorized ? (
-              <div>
-                <button
-                  type="button"
-                  onClick={() => toggleSingleCategory(UNCATEGORIZED_FILTER_ID)}
-                  className={`${filterButtonClass(
-                    isUncategorizedSelected ? 'selected' : 'unselected',
-                    false
-                  )} inline-flex items-center gap-1.5 text-left`}
-                >
-                  <span
-                    className={`w-2 h-2 rounded-xs shrink-0 ${
-                      isUncategorizedSelected ? '' : 'opacity-45'
-                    }`}
-                    style={{ backgroundColor: EXCLUDED_DOT_COLOR }}
-                  />
-                  <span>Uncategorized</span>
-                </button>
-              </div>
-            ) : undefined
-          )}
+        <CategoryFlowSection
+          title="Expenses"
+          flow="expense"
+          parents={expenseParents}
+          emptyLabel="No expense categories"
+          selectedCategoryIds={selectedCategoryIds}
+          colorByCatId={colorByCatId}
+          getSubtreeIds={getSubtreeIds}
+          flattenDescendants={flattenDescendants}
+          onToggleBranch={toggleCategoryBranch}
+          onToggleSingle={toggleSingleCategory}
+          onSelectAllInFlow={selectAllInFlow}
+          onClearAllInFlow={clearAllInFlow}
+        />
+        <CategoryFlowSection
+          title="Income"
+          flow="income"
+          parents={incomeParents}
+          emptyLabel="No income categories"
+          selectedCategoryIds={selectedCategoryIds}
+          colorByCatId={colorByCatId}
+          getSubtreeIds={getSubtreeIds}
+          flattenDescendants={flattenDescendants}
+          onToggleBranch={toggleCategoryBranch}
+          onToggleSingle={toggleSingleCategory}
+          onSelectAllInFlow={selectAllInFlow}
+          onClearAllInFlow={clearAllInFlow}
+        />
+        {(includeExcluded || includeUncategorized) && (
+          <CategoryFlowSection
+            title={includeExcluded ? 'Excluded & Other' : 'Other'}
+            flow="excluded"
+            parents={includeExcluded ? excludedParents : []}
+            emptyLabel="No other categories"
+            selectedCategoryIds={selectedCategoryIds}
+            colorByCatId={colorByCatId}
+            getSubtreeIds={getSubtreeIds}
+            flattenDescendants={flattenDescendants}
+            onToggleBranch={toggleCategoryBranch}
+            onToggleSingle={toggleSingleCategory}
+            onSelectAllInFlow={selectAllInFlow}
+            onClearAllInFlow={clearAllInFlow}
+            extraContent={
+              includeUncategorized ? (
+                <div>
+                  <button
+                    type="button"
+                    onClick={() => toggleSingleCategory(UNCATEGORIZED_FILTER_ID)}
+                    className={`${filterButtonClass(
+                      isUncategorizedSelected ? 'selected' : 'unselected',
+                      false
+                    )} inline-flex items-center gap-1.5 text-left`}
+                  >
+                    <span
+                      className={`w-2 h-2 rounded-xs shrink-0 ${
+                        isUncategorizedSelected ? '' : 'opacity-45'
+                      }`}
+                      style={{ backgroundColor: EXCLUDED_DOT_COLOR }}
+                    />
+                    <span>Uncategorized</span>
+                  </button>
+                </div>
+              ) : undefined
+            }
+          />
+        )}
       </div>
+    </div>
+  );
+}
+
+interface CategoryBranchGroupProps {
+  parent: Category;
+  descendants: Category[];
+  subtreeIds: string[];
+  selectedCategoryIds: Set<string>;
+  colorByCatId: Map<string, string>;
+  onToggleBranch: (catId: string) => void;
+  onToggleSingle: (catId: string) => void;
+}
+
+function CategoryBranchGroup({
+  parent,
+  descendants,
+  subtreeIds,
+  selectedCategoryIds,
+  colorByCatId,
+  onToggleBranch,
+  onToggleSingle,
+}: CategoryBranchGroupProps) {
+  const hasChildren = descendants.length > 0;
+  const selectedInSubtree = subtreeIds.filter((id) => selectedCategoryIds.has(id)).length;
+  const parentState: 'selected' | 'partial' | 'unselected' =
+    selectedInSubtree === subtreeIds.length
+      ? 'selected'
+      : selectedInSubtree > 0
+      ? 'partial'
+      : 'unselected';
+  const parentColor = colorByCatId.get(parent.id) ?? EXCLUDED_DOT_COLOR;
+
+  return (
+    <div className="space-y-1.5">
+      <div>
+        <button
+          type="button"
+          onClick={() =>
+            hasChildren ? onToggleBranch(parent.id) : onToggleSingle(parent.id)
+          }
+          title={
+            hasChildren
+              ? `${parent.name} (${selectedInSubtree}/${subtreeIds.length} selected)`
+              : parent.name
+          }
+          className={`${filterButtonClass(parentState, false)} inline-flex items-center gap-1.5 text-left`}
+        >
+          <span
+            className={`w-2 h-2 rounded-xs shrink-0 ${
+              parentState === 'unselected' ? 'opacity-45' : ''
+            }`}
+            style={{ backgroundColor: parentColor }}
+          />
+          <span className="truncate max-w-[180px]">{parent.name}</span>
+          {hasChildren && (
+            <span className="text-[10px] font-mono tabular-nums opacity-70 shrink-0">
+              {selectedInSubtree}/{subtreeIds.length}
+            </span>
+          )}
+        </button>
+      </div>
+
+      {hasChildren && (
+        <div className="ml-2.5 pl-2.5 border-l border-slate-200 dark:border-slate-700/80 flex flex-wrap gap-1.5">
+          {descendants.map((ch) => {
+            const isSelected = selectedCategoryIds.has(ch.id);
+            const chColor = colorByCatId.get(ch.id) ?? parentColor;
+            return (
+              <button
+                key={ch.id}
+                type="button"
+                onClick={() => onToggleSingle(ch.id)}
+                title={`${parent.name} › ${ch.name} (${isSelected ? 'Selected' : 'Unselected'})`}
+                className={`${filterButtonClass(isSelected ? 'selected' : 'unselected', true)} inline-flex items-center gap-1.5 text-left`}
+              >
+                <span
+                  className={`w-2 h-2 rounded-xs shrink-0 ${isSelected ? '' : 'opacity-45'}`}
+                  style={{ backgroundColor: chColor }}
+                />
+                <span className="truncate max-w-[180px]">{ch.name}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+interface CategoryFlowSectionProps {
+  title: string;
+  flow: FlowType;
+  parents: Category[];
+  emptyLabel: string;
+  selectedCategoryIds: Set<string>;
+  colorByCatId: Map<string, string>;
+  getSubtreeIds: (catId: string) => string[];
+  flattenDescendants: (parentId: string) => Category[];
+  onToggleBranch: (catId: string) => void;
+  onToggleSingle: (catId: string) => void;
+  onSelectAllInFlow: (flow: FlowType) => void;
+  onClearAllInFlow: (flow: FlowType) => void;
+  extraContent?: React.ReactNode;
+}
+
+function CategoryFlowSection({
+  title,
+  flow,
+  parents,
+  emptyLabel,
+  selectedCategoryIds,
+  colorByCatId,
+  getSubtreeIds,
+  flattenDescendants,
+  onToggleBranch,
+  onToggleSingle,
+  onSelectAllInFlow,
+  onClearAllInFlow,
+  extraContent,
+}: CategoryFlowSectionProps) {
+  return (
+    <div className="space-y-2 pt-2.5 border-t border-slate-100 dark:border-slate-800/80 first:pt-0 first:border-t-0">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+          {title}
+        </span>
+        {parents.length > 0 && (
+          <div className="flex items-center gap-1.5 text-[11px]">
+            <button
+              type="button"
+              onClick={() => onSelectAllInFlow(flow)}
+              className="px-1 py-0.5 rounded font-medium text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+            >
+              Select all
+            </button>
+            <span className="text-slate-300 dark:text-slate-700">·</span>
+            <button
+              type="button"
+              onClick={() => onClearAllInFlow(flow)}
+              className="px-1 py-0.5 rounded font-medium text-slate-500 dark:text-slate-400 hover:underline cursor-pointer"
+            >
+              Clear
+            </button>
+          </div>
+        )}
+      </div>
+
+      {parents.length > 0 || extraContent ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 items-start">
+          {parents.map((p) => {
+            const descendants = flattenDescendants(p.id);
+            const subtreeIds = descendants.length > 0 ? getSubtreeIds(p.id) : [p.id];
+            return (
+              <CategoryBranchGroup
+                key={p.id}
+                parent={p}
+                descendants={descendants}
+                subtreeIds={subtreeIds}
+                selectedCategoryIds={selectedCategoryIds}
+                colorByCatId={colorByCatId}
+                onToggleBranch={onToggleBranch}
+                onToggleSingle={onToggleSingle}
+              />
+            );
+          })}
+          {extraContent}
+        </div>
+      ) : (
+        <p className="text-[11px] text-slate-400">{emptyLabel}</p>
+      )}
     </div>
   );
 }

@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { MatrixRow } from '../utils/cashflowMatrix';
+import { formatCompactAxis } from '../utils/chartHelpers';
 import { formatCurrency, FULL_MONTH_NAMES, MONTH_NAMES } from '../utils/defaults';
 
 interface CategoryMonthlyStackedBarChartProps {
@@ -42,22 +43,160 @@ const EXPENSE_COLORS = [
   '#ca8a04', // yellow-600
 ];
 
-function formatCompactAxis(val: number, currency: string): string {
-  const abs = Math.abs(val);
-  if (abs >= 1000) {
-    const k = val / 1000;
-    const formatted = Math.abs(k) >= 10 ? k.toFixed(0) : k.toFixed(1).replace(/\.0$/, '');
-    const symbol = currency === 'EUR' ? '€' : currency === 'GBP' ? '£' : '$';
-    return `${symbol}${formatted}k`;
-  }
-  return formatCurrency(val, currency, { wholeDollars: true });
-}
-
 interface SegmentItem {
   row: MatrixRow;
   color: string;
   value: number;
   positiveValue: number;
+}
+
+interface SeriesItem {
+  row: MatrixRow;
+  color: string;
+}
+
+interface StackedBarTrackProps {
+  label: string;
+  labelClassName: string;
+  monthLabel: string;
+  fullMonthName: string;
+  flowLabel: string;
+  monthIdx: number;
+  sum: number;
+  trackPct: number;
+  segments: SegmentItem[];
+  hoveredCatId: string | null;
+  onHoverCat: (catId: string | null) => void;
+  onSelectCategory?: (row: MatrixRow, monthIdx: number | null) => void;
+  formatAmount: (val: number) => string;
+}
+
+function StackedBarTrack({
+  label,
+  labelClassName,
+  monthLabel,
+  fullMonthName,
+  flowLabel,
+  monthIdx,
+  sum,
+  trackPct,
+  segments,
+  hoveredCatId,
+  onHoverCat,
+  onSelectCategory,
+  formatAmount,
+}: StackedBarTrackProps) {
+  return (
+    <div className="flex items-center gap-2">
+      <span className={`text-[10px] font-semibold w-6 shrink-0 text-right ${labelClassName}`}>
+        {label}
+      </span>
+      <div className="relative flex-1 h-3.5 bg-slate-100/90 dark:bg-slate-900/70 rounded-xs overflow-hidden flex items-center">
+        <div className="pointer-events-none absolute inset-y-0 left-1/4 w-px bg-slate-200/70 dark:bg-slate-800" />
+        <div className="pointer-events-none absolute inset-y-0 left-1/2 w-px bg-slate-200/70 dark:bg-slate-800" />
+        <div className="pointer-events-none absolute inset-y-0 left-3/4 w-px bg-slate-200/70 dark:bg-slate-800" />
+
+        {sum > 0 && (
+          <div
+            style={{ width: `${Math.max(trackPct, 0.5)}%` }}
+            className="relative h-full flex items-stretch overflow-hidden rounded-xs"
+          >
+            {segments.map((seg) => {
+              const segPctOfBar = (seg.positiveValue / sum) * 100;
+              const isActiveCat = hoveredCatId === seg.row.id;
+              const isDimmedCat = hoveredCatId !== null && !isActiveCat;
+              return (
+                <button
+                  key={seg.row.id}
+                  type="button"
+                  title={`${monthLabel} ${flowLabel} · ${seg.row.name}: ${formatAmount(seg.value)}`}
+                  aria-label={`${fullMonthName} ${seg.row.name}: ${formatAmount(seg.value)}`}
+                  style={{
+                    width: `${segPctOfBar}%`,
+                    backgroundColor: seg.color,
+                    opacity: isDimmedCat ? 0.22 : 1,
+                  }}
+                  onMouseEnter={() => onHoverCat(seg.row.id)}
+                  onMouseLeave={() => onHoverCat(null)}
+                  onClick={() => onSelectCategory?.(seg.row, monthIdx)}
+                  className={`h-full border-r border-white/75 dark:border-[#161D22]/80 last:border-r-0 transition-opacity duration-150 ${
+                    isActiveCat ? 'brightness-110' : ''
+                  }`}
+                />
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+interface StackedLegendSectionProps {
+  title: string;
+  titleClassName: string;
+  ringClassName: string;
+  series: SeriesItem[];
+  grandTotal: number;
+  hoveredCatId: string | null;
+  fallbackSelectedMonth: number | null;
+  onHoverCat: (catId: string | null) => void;
+  onSelectCategory?: (row: MatrixRow, monthIdx: number | null) => void;
+  formatAmount: (val: number) => string;
+  className?: string;
+}
+
+function StackedLegendSection({
+  title,
+  titleClassName,
+  ringClassName,
+  series,
+  grandTotal,
+  hoveredCatId,
+  fallbackSelectedMonth,
+  onHoverCat,
+  onSelectCategory,
+  formatAmount,
+  className = '',
+}: StackedLegendSectionProps) {
+  if (series.length === 0) return null;
+
+  return (
+    <div className={`space-y-1 ${className}`}>
+      <span className={`text-[10px] font-semibold uppercase tracking-wider ${titleClassName}`}>
+        {title}
+      </span>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        {series.map((item) => {
+          const isActive = hoveredCatId === item.row.id;
+          const pct = grandTotal > 0 ? (item.row.yearTotal / grandTotal) * 100 : 0;
+          return (
+            <button
+              key={item.row.id}
+              type="button"
+              onMouseEnter={() => onHoverCat(item.row.id)}
+              onMouseLeave={() => onHoverCat(null)}
+              onClick={() => onSelectCategory?.(item.row, fallbackSelectedMonth)}
+              className={`px-2 py-0.5 rounded-lg text-[11px] inline-flex items-center gap-1.5 transition-colors ${
+                isActive
+                  ? `bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-semibold ring-1 ${ringClassName}`
+                  : 'text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/50'
+              }`}
+            >
+              <span
+                className="w-2.5 h-2.5 rounded-xs shrink-0"
+                style={{ backgroundColor: item.color }}
+              />
+              <span>{item.row.name}</span>
+              <span className="font-mono tabular-nums text-slate-500 dark:text-slate-400 text-[10px]">
+                {formatAmount(item.row.yearTotal)} ({pct.toFixed(0)}%)
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
 }
 
 export function CategoryMonthlyStackedBarChart({
@@ -177,6 +316,17 @@ export function CategoryMonthlyStackedBarChart({
 
   const inspectMonthInfo = inspectMonth !== null ? monthData[inspectMonth] : null;
 
+  const hoveredMonthStats = useMemo(() => {
+    if (!inspectMonthInfo || !hoveredSeries) return null;
+    const val = hoveredSeries.row.months[inspectMonthInfo.mIdx] ?? 0;
+    const denom =
+      hoveredSeries.row.flow === 'income'
+        ? inspectMonthInfo.incomeSum
+        : inspectMonthInfo.expenseSum;
+    const pct = denom > 0 ? (Math.max(0, val) / denom) * 100 : 0;
+    return { val, pct };
+  }, [inspectMonthInfo, hoveredSeries]);
+
   return (
     <div className="bg-white dark:bg-[#161D22] border border-slate-200 dark:border-slate-800 rounded-xl p-3.5 sm:p-4 space-y-3">
       {/* Header */}
@@ -231,32 +381,22 @@ export function CategoryMonthlyStackedBarChart({
                   Net: {fmt(inspectMonthInfo.netCashflow, true)}
                 </span>
 
-                {hoveredSeries && (
-                  (() => {
-                    const val = hoveredSeries.row.months[inspectMonthInfo.mIdx] ?? 0;
-                    const isIncome = hoveredSeries.row.flow === 'income';
-                    const denom = isIncome
-                      ? inspectMonthInfo.incomeSum
-                      : inspectMonthInfo.expenseSum;
-                    const pct = denom > 0 ? (Math.max(0, val) / denom) * 100 : 0;
-                    return (
-                      <span className="inline-flex items-center gap-1.5 font-mono tabular-nums pl-1 border-l border-slate-200 dark:border-slate-700">
-                        <span
-                          className="w-2 h-2 rounded-xs shrink-0"
-                          style={{ backgroundColor: hoveredSeries.color }}
-                        />
-                        <span className="font-sans font-medium text-slate-700 dark:text-slate-200">
-                          {hoveredSeries.row.name}:
-                        </span>
-                        <span className="font-semibold text-slate-900 dark:text-slate-100">
-                          {fmt(val)}
-                        </span>
-                        <span className="text-slate-400 dark:text-slate-500">
-                          ({pct.toFixed(0)}%)
-                        </span>
-                      </span>
-                    );
-                  })()
+                {hoveredSeries && hoveredMonthStats && (
+                  <span className="inline-flex items-center gap-1.5 font-mono tabular-nums pl-1 border-l border-slate-200 dark:border-slate-700">
+                    <span
+                      className="w-2 h-2 rounded-xs shrink-0"
+                      style={{ backgroundColor: hoveredSeries.color }}
+                    />
+                    <span className="font-sans font-medium text-slate-700 dark:text-slate-200">
+                      {hoveredSeries.row.name}:
+                    </span>
+                    <span className="font-semibold text-slate-900 dark:text-slate-100">
+                      {fmt(hoveredMonthStats.val)}
+                    </span>
+                    <span className="text-slate-400 dark:text-slate-500">
+                      ({hoveredMonthStats.pct.toFixed(0)}%)
+                    </span>
+                  </span>
                 )}
               </>
             ) : hoveredSeries ? (
@@ -354,93 +494,36 @@ export function CategoryMonthlyStackedBarChart({
 
                   {/* Dual Bar Tracks: Stacked Income and Stacked Expenses */}
                   <div className="flex-1 space-y-1">
-                    {/* Income Bar */}
-                    <div className="flex items-center gap-2">
-                      <span className="text-[10px] font-semibold text-sky-700 dark:text-sky-400 w-6 shrink-0 text-right">
-                        In
-                      </span>
-                      <div className="relative flex-1 h-3.5 bg-slate-100/90 dark:bg-slate-900/70 rounded-xs overflow-hidden flex items-center">
-                        <div className="pointer-events-none absolute inset-y-0 left-1/4 w-px bg-slate-200/70 dark:bg-slate-800" />
-                        <div className="pointer-events-none absolute inset-y-0 left-1/2 w-px bg-slate-200/70 dark:bg-slate-800" />
-                        <div className="pointer-events-none absolute inset-y-0 left-3/4 w-px bg-slate-200/70 dark:bg-slate-800" />
-
-                        {m.incomeSum > 0 && (
-                          <div
-                            style={{ width: `${Math.max(incTrackPct, 0.5)}%` }}
-                            className="relative h-full flex items-stretch overflow-hidden rounded-xs"
-                          >
-                            {m.incomeSegments.map((seg) => {
-                              const segPctOfBar = (seg.positiveValue / m.incomeSum) * 100;
-                              const isActiveCat = hoveredCatId === seg.row.id;
-                              const isDimmedCat = hoveredCatId !== null && !isActiveCat;
-                              return (
-                                <button
-                                  key={seg.row.id}
-                                  type="button"
-                                  title={`${m.label} Income · ${seg.row.name}: ${fmt(seg.value)}`}
-                                  aria-label={`${FULL_MONTH_NAMES[m.mIdx]} ${seg.row.name}: ${fmt(seg.value)}`}
-                                  style={{
-                                    width: `${segPctOfBar}%`,
-                                    backgroundColor: seg.color,
-                                    opacity: isDimmedCat ? 0.22 : 1,
-                                  }}
-                                  onMouseEnter={() => setHoveredCatId(seg.row.id)}
-                                  onMouseLeave={() => setHoveredCatId(null)}
-                                  onClick={() => onSelectCategory?.(seg.row, m.mIdx)}
-                                  className={`h-full border-r border-white/75 dark:border-[#161D22]/80 last:border-r-0 transition-opacity duration-150 ${
-                                    isActiveCat ? 'brightness-110' : ''
-                                  }`}
-                                />
-                              );
-                            })}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Expenses Bar */}
-                    <div className="flex items-center gap-2">
-                      <span className="text-[10px] font-semibold text-rose-700 dark:text-rose-400 w-6 shrink-0 text-right">
-                        Out
-                      </span>
-                      <div className="relative flex-1 h-3.5 bg-slate-100/90 dark:bg-slate-900/70 rounded-xs overflow-hidden flex items-center">
-                        <div className="pointer-events-none absolute inset-y-0 left-1/4 w-px bg-slate-200/70 dark:bg-slate-800" />
-                        <div className="pointer-events-none absolute inset-y-0 left-1/2 w-px bg-slate-200/70 dark:bg-slate-800" />
-                        <div className="pointer-events-none absolute inset-y-0 left-3/4 w-px bg-slate-200/70 dark:bg-slate-800" />
-
-                        {m.expenseSum > 0 && (
-                          <div
-                            style={{ width: `${Math.max(expTrackPct, 0.5)}%` }}
-                            className="relative h-full flex items-stretch overflow-hidden rounded-xs"
-                          >
-                            {m.expenseSegments.map((seg) => {
-                              const segPctOfBar = (seg.positiveValue / m.expenseSum) * 100;
-                              const isActiveCat = hoveredCatId === seg.row.id;
-                              const isDimmedCat = hoveredCatId !== null && !isActiveCat;
-                              return (
-                                <button
-                                  key={seg.row.id}
-                                  type="button"
-                                  title={`${m.label} Expense · ${seg.row.name}: ${fmt(seg.value)}`}
-                                  aria-label={`${FULL_MONTH_NAMES[m.mIdx]} ${seg.row.name}: ${fmt(seg.value)}`}
-                                  style={{
-                                    width: `${segPctOfBar}%`,
-                                    backgroundColor: seg.color,
-                                    opacity: isDimmedCat ? 0.22 : 1,
-                                  }}
-                                  onMouseEnter={() => setHoveredCatId(seg.row.id)}
-                                  onMouseLeave={() => setHoveredCatId(null)}
-                                  onClick={() => onSelectCategory?.(seg.row, m.mIdx)}
-                                  className={`h-full border-r border-white/75 dark:border-[#161D22]/80 last:border-r-0 transition-opacity duration-150 ${
-                                    isActiveCat ? 'brightness-110' : ''
-                                  }`}
-                                />
-                              );
-                            })}
-                          </div>
-                        )}
-                      </div>
-                    </div>
+                    <StackedBarTrack
+                      label="In"
+                      labelClassName="text-sky-700 dark:text-sky-400"
+                      monthLabel={m.label}
+                      fullMonthName={FULL_MONTH_NAMES[m.mIdx]}
+                      flowLabel="Income"
+                      monthIdx={m.mIdx}
+                      sum={m.incomeSum}
+                      trackPct={incTrackPct}
+                      segments={m.incomeSegments}
+                      hoveredCatId={hoveredCatId}
+                      onHoverCat={setHoveredCatId}
+                      onSelectCategory={onSelectCategory}
+                      formatAmount={fmt}
+                    />
+                    <StackedBarTrack
+                      label="Out"
+                      labelClassName="text-rose-700 dark:text-rose-400"
+                      monthLabel={m.label}
+                      fullMonthName={FULL_MONTH_NAMES[m.mIdx]}
+                      flowLabel="Expense"
+                      monthIdx={m.mIdx}
+                      sum={m.expenseSum}
+                      trackPct={expTrackPct}
+                      segments={m.expenseSegments}
+                      hoveredCatId={hoveredCatId}
+                      onHoverCat={setHoveredCatId}
+                      onSelectCategory={onSelectCategory}
+                      formatAmount={fmt}
+                    />
                   </div>
 
                   {/* Amounts Column */}
@@ -459,87 +542,31 @@ export function CategoryMonthlyStackedBarChart({
 
           {/* Interactive Legends for Income and Expenses */}
           <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-slate-800/80">
-            {/* Income Legend */}
-            {activeIncomeSeries.length > 0 && (
-              <div className="space-y-1">
-                <span className="text-[10px] font-semibold uppercase tracking-wider text-sky-700 dark:text-sky-400">
-                  Income Categories
-                </span>
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                  {activeIncomeSeries.map((item) => {
-                    const isActive = hoveredCatId === item.row.id;
-                    const pct =
-                      grandTotalIncome > 0
-                        ? (item.row.yearTotal / grandTotalIncome) * 100
-                        : 0;
-                    return (
-                      <button
-                        key={item.row.id}
-                        type="button"
-                        onMouseEnter={() => setHoveredCatId(item.row.id)}
-                        onMouseLeave={() => setHoveredCatId(null)}
-                        onClick={() => onSelectCategory?.(item.row, fallbackSelectedMonth)}
-                        className={`px-2 py-0.5 rounded-lg text-[11px] inline-flex items-center gap-1.5 transition-colors ${
-                          isActive
-                            ? 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-semibold ring-1 ring-emerald-500/40'
-                            : 'text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/50'
-                        }`}
-                      >
-                        <span
-                          className="w-2.5 h-2.5 rounded-xs shrink-0"
-                          style={{ backgroundColor: item.color }}
-                        />
-                        <span>{item.row.name}</span>
-                        <span className="font-mono tabular-nums text-slate-500 dark:text-slate-400 text-[10px]">
-                          {fmt(item.row.yearTotal)} ({pct.toFixed(0)}%)
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
-            {/* Expenses Legend */}
-            {activeExpenseSeries.length > 0 && (
-              <div className="space-y-1 pt-1">
-                <span className="text-[10px] font-semibold uppercase tracking-wider text-rose-700 dark:text-rose-400">
-                  Expense Categories
-                </span>
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                  {activeExpenseSeries.map((item) => {
-                    const isActive = hoveredCatId === item.row.id;
-                    const pct =
-                      grandTotalExpenses > 0
-                        ? (item.row.yearTotal / grandTotalExpenses) * 100
-                        : 0;
-                    return (
-                      <button
-                        key={item.row.id}
-                        type="button"
-                        onMouseEnter={() => setHoveredCatId(item.row.id)}
-                        onMouseLeave={() => setHoveredCatId(null)}
-                        onClick={() => onSelectCategory?.(item.row, fallbackSelectedMonth)}
-                        className={`px-2 py-0.5 rounded-lg text-[11px] inline-flex items-center gap-1.5 transition-colors ${
-                          isActive
-                            ? 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-semibold ring-1 ring-blue-500/40'
-                            : 'text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/50'
-                        }`}
-                      >
-                        <span
-                          className="w-2.5 h-2.5 rounded-xs shrink-0"
-                          style={{ backgroundColor: item.color }}
-                        />
-                        <span>{item.row.name}</span>
-                        <span className="font-mono tabular-nums text-slate-500 dark:text-slate-400 text-[10px]">
-                          {fmt(item.row.yearTotal)} ({pct.toFixed(0)}%)
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
+            <StackedLegendSection
+              title="Income Categories"
+              titleClassName="text-sky-700 dark:text-sky-400"
+              ringClassName="ring-emerald-500/40"
+              series={activeIncomeSeries}
+              grandTotal={grandTotalIncome}
+              hoveredCatId={hoveredCatId}
+              fallbackSelectedMonth={fallbackSelectedMonth}
+              onHoverCat={setHoveredCatId}
+              onSelectCategory={onSelectCategory}
+              formatAmount={fmt}
+            />
+            <StackedLegendSection
+              title="Expense Categories"
+              titleClassName="text-rose-700 dark:text-rose-400"
+              ringClassName="ring-blue-500/40"
+              series={activeExpenseSeries}
+              grandTotal={grandTotalExpenses}
+              hoveredCatId={hoveredCatId}
+              fallbackSelectedMonth={fallbackSelectedMonth}
+              onHoverCat={setHoveredCatId}
+              onSelectCategory={onSelectCategory}
+              formatAmount={fmt}
+              className="pt-1"
+            />
           </div>
         </>
       )}

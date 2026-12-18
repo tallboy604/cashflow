@@ -1,5 +1,6 @@
 import React, { useMemo } from 'react';
 import { Category, FlowType } from '../types/finance';
+import { groupCategoriesByFlow } from '../utils/categories';
 
 interface CategorySelectProps {
   id?: string;
@@ -39,41 +40,13 @@ export const CategorySelect = React.memo(function CategorySelect({
   ariaLabel = 'Select category',
 }: CategorySelectProps) {
   const groupedSections = useMemo<GroupedFlowSection[]>(() => {
-    const childrenByParent = new Map<string, Category[]>();
-    const parentsByType: Record<FlowType, Category[]> = {
-      expense: [],
-      income: [],
-      excluded: [],
-    };
-
-    for (const cat of categories) {
-      if (cat.parentId) {
-        let list = childrenByParent.get(cat.parentId);
-        if (!list) {
-          list = [];
-          childrenByParent.set(cat.parentId, list);
-        }
-        list.push(cat);
-      } else {
-        parentsByType[cat.type].push(cat);
-      }
-    }
-
-    const byName = (a: Category, b: Category) =>
-      a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }) ||
-      a.name.localeCompare(b.name);
-
     return FLOW_SECTIONS.map((sec) => {
-      const parents = parentsByType[sec.type].sort(byName);
+      const { parents, childrenByParent } = groupCategoriesByFlow(categories, sec.type);
       const items: Array<{ id: string; label: string }> = [];
       for (const parent of parents) {
         items.push({ id: parent.id, label: parent.name });
-        const children = childrenByParent.get(parent.id);
-        if (children && children.length > 0) {
-          children.sort(byName);
-          for (const child of children) {
-            items.push({ id: child.id, label: `\u00A0\u00A0\u00A0↳ ${child.name}` });
-          }
+        for (const child of childrenByParent.get(parent.id) ?? []) {
+          items.push({ id: child.id, label: `\u00A0\u00A0\u00A0↳ ${child.name}` });
         }
       }
       return {

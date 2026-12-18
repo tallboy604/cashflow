@@ -1,12 +1,13 @@
 import { useMemo, useState } from 'react';
-import { Banknote, CreditCard, Landmark, TrendingUp } from 'lucide-react';
 import { AccountType } from '../types/finance';
+import { formatCompactAxis, niceCeiling } from '../utils/chartHelpers';
 import {
   formatCurrency,
   FULL_MONTH_NAMES,
   getAccountTypeLabel,
   MONTH_NAMES,
 } from '../utils/defaults';
+import { AccountTypeIcon } from './AccountTypeIcon';
 
 export interface AccountBarChartRow {
   account: string;
@@ -28,50 +29,7 @@ interface AccountMonthlyBarChartProps {
   onSelectAccountMonth: (account: string, monthIdx: number | null) => void;
 }
 
-function formatCompactAxis(val: number, currency: string): string {
-  const abs = Math.abs(val);
-  if (abs >= 1000) {
-    const k = val / 1000;
-    const formatted = Math.abs(k) >= 10 ? k.toFixed(0) : k.toFixed(1).replace(/\.0$/, '');
-    const symbol = currency === 'EUR' ? '€' : currency === 'GBP' ? '£' : '$';
-    return `${symbol}${formatted}k`;
-  }
-  return formatCurrency(val, currency, { wholeDollars: true });
-}
 
-function niceCeiling(rawMax: number): number {
-  if (rawMax <= 0) return 100;
-  const magnitude = Math.pow(10, Math.floor(Math.log10(rawMax)));
-  const normalized = rawMax / magnitude;
-  let step: number;
-  if (normalized <= 1) step = 1;
-  else if (normalized <= 1.2) step = 1.2;
-  else if (normalized <= 1.5) step = 1.5;
-  else if (normalized <= 2) step = 2;
-  else if (normalized <= 2.5) step = 2.5;
-  else if (normalized <= 3) step = 3;
-  else if (normalized <= 4) step = 4;
-  else if (normalized <= 5) step = 5;
-  else if (normalized <= 6) step = 6;
-  else if (normalized <= 8) step = 8;
-  else step = 10;
-  return step * magnitude;
-}
-
-export function renderAccountTypeIcon(type?: AccountType, className = 'w-4 h-4 shrink-0') {
-  switch (type) {
-    case 'cash':
-      return <Banknote className={`${className} text-emerald-600 dark:text-emerald-400`} />;
-    case 'chequing_savings':
-      return <Landmark className={`${className} text-blue-600 dark:text-blue-400`} />;
-    case 'credit':
-      return <CreditCard className={`${className} text-rose-600 dark:text-rose-400`} />;
-    case 'investment':
-      return <TrendingUp className={`${className} text-violet-600 dark:text-violet-400`} />;
-    default:
-      return <Landmark className={`${className} text-slate-400`} />;
-  }
-}
 
 const Y_TICKS = [1, 0.75, 0.5, 0.25, 0];
 
@@ -121,7 +79,9 @@ function SingleAccountChartCard({
           onClick={() => onSelectAccountMonth(row.account, null)}
           className="flex items-start gap-2 min-w-0 text-left group cursor-pointer"
         >
-          <span className="mt-0.5">{renderAccountTypeIcon(accountType)}</span>
+          <span className="mt-0.5">
+            <AccountTypeIcon type={accountType} />
+          </span>
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
               <span className="font-display font-semibold text-sm text-slate-900 dark:text-slate-100 group-hover:text-blue-600 dark:group-hover:text-blue-400 truncate">

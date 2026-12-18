@@ -373,33 +373,7 @@ export function formatCurrency(
   return formatted;
 }
 
-export function buildCategoryDisplayNameMap(categories: Category[]): Map<string, string> {
-  const byId = new Map<string, Category>();
-  for (const cat of categories) {
-    byId.set(cat.id, cat);
-  }
-  const names = new Map<string, string>();
-  for (const cat of categories) {
-    if (cat.parentId) {
-      const parent = byId.get(cat.parentId);
-      names.set(cat.id, parent ? `${parent.name} › ${cat.name}` : cat.name);
-    } else {
-      names.set(cat.id, cat.name);
-    }
-  }
-  return names;
-}
-
-export function getCategoryDisplayName(categoryId: string | null, categories: Category[]): string {
-  if (!categoryId) return 'Uncategorized';
-  const cat = categories.find((c) => c.id === categoryId);
-  if (!cat) return 'Uncategorized';
-  if (cat.parentId) {
-    const parent = categories.find((p) => p.id === cat.parentId);
-    if (parent) return `${parent.name} › ${cat.name}`;
-  }
-  return cat.name;
-}
+export { buildCategoryDisplayNameMap, getCategoryDisplayName } from './categories';
 
 export function generateId(prefix = 'id'): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {

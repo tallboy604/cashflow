@@ -1,5 +1,6 @@
 import { Fragment, useMemo, useState } from 'react';
-import { Search, Upload } from 'lucide-react';
+import { Search } from 'lucide-react';
+import { useCopyToClipboard } from '../hooks/useCopyToClipboard';
 import { AccountType, Category, DrillDownContext, Transaction } from '../types/finance';
 import {
   ACCOUNT_TYPE_OPTIONS,
@@ -9,8 +10,11 @@ import {
   MONTH_NAMES,
 } from '../utils/defaults';
 import { exportCashflowByAccountPdf } from '../utils/reportPdfExport';
-import { AccountMonthlyBarChart, renderAccountTypeIcon } from './AccountMonthlyBarChart';
+import { downloadCsvRows, serializeDelimitedRows } from '../utils/tabularExport';
+import { AccountMonthlyBarChart } from './AccountMonthlyBarChart';
+import { AccountTypeIcon } from './AccountTypeIcon';
 import { ReportActionsBar } from './ReportActionsBar';
+import { ReportEmptyState } from './ReportEmptyState';
 
 interface AccountSummaryViewProps {
   yearTransactions: Transaction[];
@@ -48,6 +52,150 @@ const ACCOUNT_TYPE_SORT_ORDER: Record<AccountType, number> = {
   investment: 3,
 };
 
+function MetricLabelCell({ variant }: { variant: 'account' | 'summary' }) {
+  const isSummary = variant === 'summary';
+  return (
+    <td
+      className={`sticky left-0 z-10 w-9 min-w-[34px] pl-2.5 pr-1.5 border-r border-slate-200/70 dark:border-slate-800 align-top ${
+        isSummary
+          ? 'bg-blue-50 dark:bg-[#131F33] py-2 text-slate-900 dark:text-slate-50'
+          : 'bg-white dark:bg-[#161D22] py-1.5'
+      }`}
+    >
+      <div className="text-right space-y-0.5 select-none">
+        <div
+          className={`text-[10px] leading-[15px] font-sans ${
+            isSummary ? 'text-slate-500 dark:text-slate-400' : 'text-slate-400 dark:text-slate-500'
+          }`}
+        >
+          Cr
+        </div>
+        <div
+          className={`text-[10px] leading-[15px] font-sans ${
+            isSummary ? 'text-slate-500 dark:text-slate-400' : 'text-slate-400 dark:text-slate-500'
+          }`}
+        >
+          Dr
+        </div>
+        <div
+          className={`text-[10px] leading-[16px] pt-0.5 border-t border-transparent font-sans ${
+            isSummary
+              ? 'text-slate-600 dark:text-slate-300 font-semibold'
+              : 'text-slate-500 dark:text-slate-400 font-medium'
+          }`}
+        >
+          Net
+        </div>
+        <div
+          className={`text-[10px] leading-[15px] font-sans ${
+            isSummary ? 'text-slate-500 dark:text-slate-400' : 'text-slate-400 dark:text-slate-500'
+          }`}
+        >
+          Tx
+        </div>
+      </div>
+    </td>
+  );
+}
+
+interface AccountCashflowMetricsCellProps {
+  credits: number;
+  debits: number;
+  net: number;
+  txCount: number;
+  currency: string;
+  onClick: () => void;
+  variant: 'account-month' | 'account-total' | 'summary-month' | 'summary-total';
+}
+
+function AccountCashflowMetricsCell({
+  credits,
+  debits,
+  net,
+  txCount,
+  currency,
+  onClick,
+  variant,
+}: AccountCashflowMetricsCellProps) {
+  const isSummary = variant === 'summary-month' || variant === 'summary-total';
+  const isTotal = variant === 'account-total' || variant === 'summary-total';
+
+  const tdClassName =
+    variant === 'account-month'
+      ? 'py-1.5 px-2 text-right font-mono tabular-nums align-top border-l border-slate-100 dark:border-slate-800/60'
+      : variant === 'account-total'
+      ? 'py-1.5 pl-2 pr-3.5 text-right font-mono tabular-nums align-top border-l border-slate-200/70 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-900/20'
+      : variant === 'summary-month'
+      ? 'py-2 px-2 text-right font-mono tabular-nums align-top border-l border-blue-200/50 dark:border-blue-900/40'
+      : 'py-2 pl-2 pr-3.5 text-right font-mono tabular-nums align-top border-l border-slate-200/70 dark:border-slate-800';
+
+  const mutedZeroClass = isSummary
+    ? 'text-slate-400 dark:text-slate-500'
+    : 'text-slate-300 dark:text-slate-600';
+
+  let netClass: string;
+  if (isSummary) {
+    netClass = `border-blue-200/70 dark:border-blue-800/60 font-bold ${
+      net >= 0 ? 'text-blue-700 dark:text-blue-300' : 'text-red-700 dark:text-red-400'
+    }`;
+  } else {
+    const borderClass = isTotal
+      ? 'border-slate-200/80 dark:border-slate-700/80'
+      : 'border-slate-100 dark:border-slate-800/80';
+    const negativeColor = isTotal
+      ? 'text-slate-900 dark:text-slate-100'
+      : 'text-slate-800 dark:text-slate-200';
+    const toneClass =
+      net > 0.004
+        ? 'text-emerald-700 dark:text-emerald-400'
+        : net < -0.004
+        ? negativeColor
+        : 'text-slate-500 dark:text-slate-400';
+    netClass = `${borderClass} font-semibold ${toneClass}`;
+  }
+
+  const showDash = !isTotal && txCount === 0;
+
+  return (
+    <td className={tdClassName}>
+      {showDash ? (
+        <span className="text-slate-300 dark:text-slate-700 block py-2">—</span>
+      ) : (
+        <button
+          type="button"
+          onClick={onClick}
+          className="w-full text-right space-y-0.5 group cursor-pointer"
+        >
+          <div
+            className={`text-[10px] leading-[15px] ${
+              credits > 0.004 ? 'text-emerald-700 dark:text-emerald-400' : mutedZeroClass
+            }`}
+          >
+            {formatCurrency(credits, currency, { wholeDollars: true })}
+          </div>
+          <div
+            className={`text-[10px] leading-[15px] ${
+              debits > 0.004 ? 'text-rose-700 dark:text-rose-400' : mutedZeroClass
+            }`}
+          >
+            {formatCurrency(debits, currency, { wholeDollars: true })}
+          </div>
+          <div className={`text-[11px] leading-[16px] pt-0.5 border-t group-hover:underline ${netClass}`}>
+            {formatCurrency(net, currency, { wholeDollars: true, showPlus: true })}
+          </div>
+          <div
+            className={`text-[10px] leading-[15px] ${
+              isSummary ? 'text-slate-500 dark:text-slate-400' : 'text-slate-400 dark:text-slate-500'
+            }`}
+          >
+            {txCount.toLocaleString()}
+          </div>
+        </button>
+      )}
+    </td>
+  );
+}
+
 export function AccountSummaryView({
   yearTransactions,
   allAccounts,
@@ -67,7 +215,7 @@ export function AccountSummaryView({
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState<'all' | 'unassigned' | AccountType>('all');
   const [hideInactive, setHideInactive] = useState(true);
-  const [copiedTsv, setCopiedTsv] = useState(false);
+  const { copied: copiedTsv, copyText } = useCopyToClipboard();
 
   const excludedCategoryIds = useMemo(() => {
     const ids = new Set<string>();
@@ -90,19 +238,20 @@ export function AccountSummaryView({
   } = useMemo(() => {
     const byAccount = new Map<string, AccountMatrixRow>();
 
+    const createBlankRow = (acct: string): AccountMatrixRow => ({
+      account: acct,
+      months: new Array(12).fill(0),
+      monthCredits: new Array(12).fill(0),
+      monthDebits: new Array(12).fill(0),
+      monthCounts: new Array(12).fill(0),
+      yearTotal: 0,
+      txCount: 0,
+      inflows: 0,
+      outflows: 0,
+    });
+
     for (let i = 0; i < allAccounts.length; i += 1) {
-      const acct = allAccounts[i];
-      byAccount.set(acct, {
-        account: acct,
-        months: new Array(12).fill(0),
-        monthCredits: new Array(12).fill(0),
-        monthDebits: new Array(12).fill(0),
-        monthCounts: new Array(12).fill(0),
-        yearTotal: 0,
-        txCount: 0,
-        inflows: 0,
-        outflows: 0,
-      });
+      byAccount.set(allAccounts[i], createBlankRow(allAccounts[i]));
     }
 
     const mTotals = new Array(12).fill(0);
@@ -121,17 +270,7 @@ export function AccountSummaryView({
 
       let row = byAccount.get(acctName);
       if (!row) {
-        row = {
-          account: acctName,
-          months: new Array(12).fill(0),
-          monthCredits: new Array(12).fill(0),
-          monthDebits: new Array(12).fill(0),
-          monthCounts: new Array(12).fill(0),
-          yearTotal: 0,
-          txCount: 0,
-          inflows: 0,
-          outflows: 0,
-        };
+        row = createBlankRow(acctName);
         byAccount.set(acctName, row);
       }
 
@@ -237,80 +376,30 @@ export function AccountSummaryView({
     });
   };
 
-  const buildCsvOrTsv = (sep: '\t' | ',') => {
-    const esc = (val: string | number) => {
-      const s = String(val);
-      if (sep === ',' && (s.includes(',') || s.includes('"'))) {
-        return `"${s.replace(/"/g, '""')}"`;
-      }
-      return s;
-    };
-    const header = ['Account', 'Metric', ...MONTH_NAMES, 'Year Total'].map(esc).join(sep);
-    const lines = [header];
+  const buildExportRows = (): Array<Array<string | number>> => {
+    const rows: Array<Array<string | number>> = [['Account', 'Metric', ...MONTH_NAMES, 'Year Total']];
 
     for (const r of visibleRows) {
-      lines.push(
-        [r.account, 'Credits', ...r.monthCredits.map((v) => v.toFixed(2)), r.inflows.toFixed(2)]
-          .map(esc)
-          .join(sep)
-      );
-      lines.push(
-        [r.account, 'Debits', ...r.monthDebits.map((v) => v.toFixed(2)), r.outflows.toFixed(2)]
-          .map(esc)
-          .join(sep)
-      );
-      lines.push(
-        [r.account, 'Net', ...r.months.map((v) => v.toFixed(2)), r.yearTotal.toFixed(2)]
-          .map(esc)
-          .join(sep)
-      );
-      lines.push(
-        [r.account, 'Transactions', ...r.monthCounts, r.txCount]
-          .map(esc)
-          .join(sep)
-      );
+      rows.push([r.account, 'Credits', ...r.monthCredits.map((v) => v.toFixed(2)), r.inflows.toFixed(2)]);
+      rows.push([r.account, 'Debits', ...r.monthDebits.map((v) => v.toFixed(2)), r.outflows.toFixed(2)]);
+      rows.push([r.account, 'Net', ...r.months.map((v) => v.toFixed(2)), r.yearTotal.toFixed(2)]);
+      rows.push([r.account, 'Transactions', ...r.monthCounts, r.txCount]);
     }
-    lines.push(
-      ['All Accounts', 'Credits', ...monthCredits.map((v) => v.toFixed(2)), totalInflows.toFixed(2)]
-        .map(esc)
-        .join(sep)
-    );
-    lines.push(
-      ['All Accounts', 'Debits', ...monthDebits.map((v) => v.toFixed(2)), totalOutflows.toFixed(2)]
-        .map(esc)
-        .join(sep)
-    );
-    lines.push(
-      ['All Accounts', 'Net', ...monthTotals.map((v) => v.toFixed(2)), grandTotal.toFixed(2)]
-        .map(esc)
-        .join(sep)
-    );
-    lines.push(
-      ['All Accounts', 'Transactions', ...monthCounts, yearTransactions.length]
-        .map(esc)
-        .join(sep)
-    );
-    return lines.join('\n');
+
+    rows.push(['All Accounts', 'Credits', ...monthCredits.map((v) => v.toFixed(2)), totalInflows.toFixed(2)]);
+    rows.push(['All Accounts', 'Debits', ...monthDebits.map((v) => v.toFixed(2)), totalOutflows.toFixed(2)]);
+    rows.push(['All Accounts', 'Net', ...monthTotals.map((v) => v.toFixed(2)), grandTotal.toFixed(2)]);
+    rows.push(['All Accounts', 'Transactions', ...monthCounts, yearTransactions.length]);
+
+    return rows;
   };
 
-  const handleCopyTsv = async () => {
-    try {
-      await navigator.clipboard.writeText(buildCsvOrTsv('\t'));
-      setCopiedTsv(true);
-      setTimeout(() => setCopiedTsv(false), 2200);
-    } catch {
-      // ignore clipboard errors
-    }
+  const handleCopyTsv = () => {
+    void copyText(serializeDelimitedRows(buildExportRows(), '\t'));
   };
 
   const handleDownloadCsv = () => {
-    const blob = new Blob([buildCsvOrTsv(',')], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `accounts-summary-${selectedYear}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadCsvRows(buildExportRows(), `accounts-summary-${selectedYear}.csv`);
   };
 
   const handleExportPdf = () => {
@@ -333,32 +422,14 @@ export function AccountSummaryView({
 
   if (!hasTransactions) {
     return (
-      <div className="space-y-6">
-        <div>
-          <h1 className="font-display font-bold text-2xl text-slate-900 dark:text-slate-50 tracking-tight">
-            Account Cashflow
-          </h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            Monthly net activity and balances across every account
-          </p>
-        </div>
-        <div className="bg-white dark:bg-[#161D22] border border-slate-200 dark:border-slate-800 rounded-2xl p-10 text-center space-y-4">
-          <h2 className="font-display font-semibold text-lg text-slate-900 dark:text-slate-100">
-            Import your statements to view account summaries
-          </h2>
-          <p className="text-sm text-slate-500 dark:text-slate-400 max-w-md mx-auto">
-            Once you import HomeBank (.xhb), CSV, or QFX files, every account&apos;s monthly inflows, outflows, and net totals will appear here with drill-down inspection.
-          </p>
-          <button
-            type="button"
-            onClick={onOpenImport}
-            className="min-h-[44px] px-5 py-2.5 rounded-xl text-sm font-medium bg-blue-600 hover:bg-blue-700 text-white inline-flex items-center gap-2 transition-colors"
-          >
-            <Upload className="w-4 h-4" />
-            Import Statement
-          </button>
-        </div>
-      </div>
+      <ReportEmptyState
+        heading="Account Cashflow"
+        subheading="Monthly net activity and balances across every account"
+        promptTitle="Import your statements to view account summaries"
+        promptDescription="Once you import HomeBank (.xhb), CSV, or QFX files, every account's monthly inflows, outflows, and net totals will appear here with drill-down inspection."
+        ctaLabel="Import Statement"
+        onOpenImport={onOpenImport}
+      />
     );
   }
 
@@ -392,9 +463,7 @@ export function AccountSummaryView({
       {/* 4-Column KPI Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
         <div className="bg-white dark:bg-[#161D22] border border-slate-200 dark:border-slate-800 rounded-xl px-3.5 py-2.5">
-          <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-            Accounts
-          </p>
+          <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Accounts</p>
           <p className="mt-0.5 font-mono tabular-nums text-lg sm:text-xl font-bold text-slate-900 dark:text-slate-100">
             {accountRows.length}
           </p>
@@ -458,7 +527,8 @@ export function AccountSummaryView({
               {selectedYear} Account Cashflow
             </h2>
             <span className="text-[11px] text-slate-500 dark:text-slate-400">
-              Credits (Cr), Debits (Dr), Net &amp; Transactions (Tx) · Excluded categories omitted from sums · Click any cell to inspect
+              Credits (Cr), Debits (Dr), Net &amp; Transactions (Tx) · Excluded categories omitted
+              from sums · Click any cell to inspect
             </span>
           </div>
 
@@ -557,7 +627,10 @@ export function AccountSummaryView({
                             onClick={() => openAccountDrillDown(row.account, null)}
                             className="inline-flex items-center gap-1.5 text-left group min-w-0 cursor-pointer"
                           >
-                            {renderAccountTypeIcon(accountTypes[row.account], 'w-3.5 h-3.5 shrink-0')}
+                            <AccountTypeIcon
+                              type={accountTypes[row.account]}
+                              className="w-3.5 h-3.5 shrink-0"
+                            />
                             <span className="font-semibold text-slate-900 dark:text-slate-100 group-hover:text-blue-600 dark:group-hover:text-blue-400">
                               {row.account}
                             </span>
@@ -583,119 +656,30 @@ export function AccountSummaryView({
 
                     {row.txCount > 0 && (
                       <tr className="border-t border-slate-100 dark:border-slate-800/60 hover:bg-slate-50/80 dark:hover:bg-slate-800/30 transition-colors">
-                        <td className="sticky left-0 z-10 bg-white dark:bg-[#161D22] py-1.5 pl-2.5 pr-1.5 w-9 min-w-[34px] border-r border-slate-200/70 dark:border-slate-800 align-top">
-                          <div className="text-right space-y-0.5 select-none">
-                            <div className="text-[10px] leading-[15px] text-slate-400 dark:text-slate-500 font-sans">
-                              Cr
-                            </div>
-                            <div className="text-[10px] leading-[15px] text-slate-400 dark:text-slate-500 font-sans">
-                              Dr
-                            </div>
-                            <div className="text-[10px] leading-[16px] pt-0.5 border-t border-transparent text-slate-500 dark:text-slate-400 font-sans font-medium">
-                              Net
-                            </div>
-                            <div className="text-[10px] leading-[15px] text-slate-400 dark:text-slate-500 font-sans">
-                              Tx
-                            </div>
-                          </div>
-                        </td>
+                        <MetricLabelCell variant="account" />
 
-                    {row.months.map((val, mIdx) => {
-                      const txCount = row.monthCounts[mIdx];
-                      const credits = row.monthCredits[mIdx];
-                      const debits = row.monthDebits[mIdx];
-                      const hasActivity = txCount > 0;
-                      return (
-                        <td
-                          key={mIdx}
-                          className="py-1.5 px-2 text-right font-mono tabular-nums align-top border-l border-slate-100 dark:border-slate-800/60"
-                        >
-                          {hasActivity ? (
-                            <button
-                              type="button"
-                              onClick={() => openAccountDrillDown(row.account, mIdx)}
-                              className="w-full text-right space-y-0.5 group cursor-pointer"
-                            >
-                              <div
-                                className={`text-[10px] leading-[15px] ${
-                                  credits > 0.004
-                                    ? 'text-emerald-700 dark:text-emerald-400'
-                                    : 'text-slate-300 dark:text-slate-600'
-                                }`}
-                              >
-                                {formatCurrency(credits, currency, { wholeDollars: true })}
-                              </div>
-                              <div
-                                className={`text-[10px] leading-[15px] ${
-                                  debits > 0.004
-                                    ? 'text-rose-700 dark:text-rose-400'
-                                    : 'text-slate-300 dark:text-slate-600'
-                                }`}
-                              >
-                                {formatCurrency(debits, currency, { wholeDollars: true })}
-                              </div>
-                              <div
-                                className={`text-[11px] leading-[16px] pt-0.5 border-t border-slate-100 dark:border-slate-800/80 font-semibold group-hover:underline ${
-                                  val > 0.004
-                                    ? 'text-emerald-700 dark:text-emerald-400'
-                                    : val < -0.004
-                                    ? 'text-slate-800 dark:text-slate-200'
-                                    : 'text-slate-500 dark:text-slate-400'
-                                }`}
-                              >
-                                {formatCurrency(val, currency, { wholeDollars: true, showPlus: true })}
-                              </div>
-                              <div className="text-[10px] leading-[15px] text-slate-400 dark:text-slate-500">
-                                {txCount.toLocaleString()}
-                              </div>
-                            </button>
-                          ) : (
-                            <span className="text-slate-300 dark:text-slate-700 block py-2">—</span>
-                          )}
-                        </td>
-                      );
-                    })}
+                        {row.months.map((val, mIdx) => (
+                          <AccountCashflowMetricsCell
+                            key={mIdx}
+                            variant="account-month"
+                            credits={row.monthCredits[mIdx]}
+                            debits={row.monthDebits[mIdx]}
+                            net={val}
+                            txCount={row.monthCounts[mIdx]}
+                            currency={currency}
+                            onClick={() => openAccountDrillDown(row.account, mIdx)}
+                          />
+                        ))}
 
-                    <td className="py-1.5 pl-2 pr-3.5 text-right font-mono tabular-nums align-top border-l border-slate-200/70 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-900/20">
-                        <button
-                          type="button"
+                        <AccountCashflowMetricsCell
+                          variant="account-total"
+                          credits={row.inflows}
+                          debits={row.outflows}
+                          net={row.yearTotal}
+                          txCount={row.txCount}
+                          currency={currency}
                           onClick={() => openAccountDrillDown(row.account, null)}
-                          className="w-full text-right space-y-0.5 group cursor-pointer"
-                        >
-                          <div
-                            className={`text-[10px] leading-[15px] ${
-                              row.inflows > 0.004
-                                ? 'text-emerald-700 dark:text-emerald-400'
-                                : 'text-slate-300 dark:text-slate-600'
-                            }`}
-                          >
-                            {formatCurrency(row.inflows, currency, { wholeDollars: true })}
-                          </div>
-                          <div
-                            className={`text-[10px] leading-[15px] ${
-                              row.outflows > 0.004
-                                ? 'text-rose-700 dark:text-rose-400'
-                                : 'text-slate-300 dark:text-slate-600'
-                            }`}
-                          >
-                            {formatCurrency(row.outflows, currency, { wholeDollars: true })}
-                          </div>
-                          <div
-                            className={`text-[11px] leading-[16px] pt-0.5 border-t border-slate-200/80 dark:border-slate-700/80 font-semibold group-hover:underline ${
-                              row.yearTotal > 0.004
-                                ? 'text-emerald-700 dark:text-emerald-400'
-                                : row.yearTotal < -0.004
-                                ? 'text-slate-900 dark:text-slate-100'
-                                : 'text-slate-500 dark:text-slate-400'
-                            }`}
-                          >
-                            {formatCurrency(row.yearTotal, currency, { wholeDollars: true, showPlus: true })}
-                          </div>
-                          <div className="text-[10px] leading-[15px] text-slate-400 dark:text-slate-500">
-                            {row.txCount.toLocaleString()}
-                          </div>
-                        </button>
-                    </td>
+                        />
                       </tr>
                     )}
                   </Fragment>
@@ -711,112 +695,30 @@ export function AccountSummaryView({
                 </td>
               </tr>
               <tr className="bg-blue-50/70 dark:bg-blue-950/30 border-t border-blue-200/60 dark:border-blue-900/40">
-                <td className="sticky left-0 z-10 bg-blue-50 dark:bg-[#131F33] py-2 pl-2.5 pr-1.5 w-9 min-w-[34px] text-slate-900 dark:text-slate-50 border-r border-slate-200/70 dark:border-slate-800 align-top">
-                  <div className="text-right space-y-0.5 select-none">
-                    <div className="text-[10px] leading-[15px] text-slate-500 dark:text-slate-400 font-sans">
-                      Cr
-                    </div>
-                    <div className="text-[10px] leading-[15px] text-slate-500 dark:text-slate-400 font-sans">
-                      Dr
-                    </div>
-                    <div className="text-[10px] leading-[16px] pt-0.5 border-t border-transparent text-slate-600 dark:text-slate-300 font-sans font-semibold">
-                      Net
-                    </div>
-                    <div className="text-[10px] leading-[15px] text-slate-500 dark:text-slate-400 font-sans">
-                      Tx
-                    </div>
-                  </div>
-                </td>
-                {monthTotals.map((val, mIdx) => {
-                  const txCount = monthCounts[mIdx];
-                  const credits = monthCredits[mIdx];
-                  const debits = monthDebits[mIdx];
-                  return (
-                    <td
-                      key={mIdx}
-                      className="py-2 px-2 text-right font-mono tabular-nums align-top border-l border-blue-200/50 dark:border-blue-900/40"
-                    >
-                      {txCount > 0 ? (
-                        <button
-                          type="button"
-                          onClick={() => openAllAccountsMonthDrillDown(mIdx)}
-                          className="w-full text-right space-y-0.5 group cursor-pointer"
-                        >
-                          <div
-                            className={`text-[10px] leading-[15px] ${
-                              credits > 0.004
-                                ? 'text-emerald-700 dark:text-emerald-400'
-                                : 'text-slate-400 dark:text-slate-500'
-                            }`}
-                          >
-                            {formatCurrency(credits, currency, { wholeDollars: true })}
-                          </div>
-                          <div
-                            className={`text-[10px] leading-[15px] ${
-                              debits > 0.004
-                                ? 'text-rose-700 dark:text-rose-400'
-                                : 'text-slate-400 dark:text-slate-500'
-                            }`}
-                          >
-                            {formatCurrency(debits, currency, { wholeDollars: true })}
-                          </div>
-                          <div
-                            className={`text-[11px] leading-[16px] pt-0.5 border-t border-blue-200/70 dark:border-blue-800/60 font-bold group-hover:underline ${
-                              val >= 0
-                                ? 'text-blue-700 dark:text-blue-300'
-                                : 'text-red-700 dark:text-red-400'
-                            }`}
-                          >
-                            {formatCurrency(val, currency, { wholeDollars: true, showPlus: true })}
-                          </div>
-                          <div className="text-[10px] leading-[15px] text-slate-500 dark:text-slate-400">
-                            {txCount.toLocaleString()}
-                          </div>
-                        </button>
-                      ) : (
-                        <span className="text-slate-300 dark:text-slate-700 block py-2">—</span>
-                      )}
-                    </td>
-                  );
-                })}
-                <td className="py-2 pl-2 pr-3.5 text-right font-mono tabular-nums align-top border-l border-slate-200/70 dark:border-slate-800">
-                  <button
-                    type="button"
-                    onClick={() => openAllAccountsMonthDrillDown(null)}
-                    className="w-full text-right space-y-0.5 group cursor-pointer"
-                  >
-                    <div
-                      className={`text-[10px] leading-[15px] ${
-                        totalInflows > 0.004
-                          ? 'text-emerald-700 dark:text-emerald-400'
-                          : 'text-slate-400 dark:text-slate-500'
-                      }`}
-                    >
-                      {formatCurrency(totalInflows, currency, { wholeDollars: true })}
-                    </div>
-                    <div
-                      className={`text-[10px] leading-[15px] ${
-                        totalOutflows > 0.004
-                          ? 'text-rose-700 dark:text-rose-400'
-                          : 'text-slate-400 dark:text-slate-500'
-                      }`}
-                    >
-                      {formatCurrency(totalOutflows, currency, { wholeDollars: true })}
-                    </div>
-                    <div
-                      className={`text-[11px] leading-[16px] pt-0.5 border-t border-blue-200/70 dark:border-blue-800/60 font-bold group-hover:underline ${
-                        grandTotal >= 0
-                          ? 'text-blue-700 dark:text-blue-300'
-                          : 'text-red-700 dark:text-red-400'
-                      }`}
-                    >
-                      {formatCurrency(grandTotal, currency, { wholeDollars: true, showPlus: true })}
-                    </div>
-                    <div className="text-[10px] leading-[15px] text-slate-500 dark:text-slate-400">
-                      {yearTransactions.length.toLocaleString()}
-                    </div>
-                  </button>
-                </td>
+                <MetricLabelCell variant="summary" />
+
+                {monthTotals.map((val, mIdx) => (
+                  <AccountCashflowMetricsCell
+                    key={mIdx}
+                    variant="summary-month"
+                    credits={monthCredits[mIdx]}
+                    debits={monthDebits[mIdx]}
+                    net={val}
+                    txCount={monthCounts[mIdx]}
+                    currency={currency}
+                    onClick={() => openAllAccountsMonthDrillDown(mIdx)}
+                  />
+                ))}
+
+                <AccountCashflowMetricsCell
+                  variant="summary-total"
+                  credits={totalInflows}
+                  debits={totalOutflows}
+                  net={grandTotal}
+                  txCount={yearTransactions.length}
+                  currency={currency}
+                  onClick={() => openAllAccountsMonthDrillDown(null)}
+                />
               </tr>
             </tbody>
           </table>

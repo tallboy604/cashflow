@@ -1,7 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  ArrowDownRight,
-  ArrowUpRight,
   ChevronDown,
   ChevronRight,
   Eye,
@@ -13,8 +11,8 @@ import {
   SlidersHorizontal,
   TrendingDown,
   TrendingUp,
-  Upload,
 } from 'lucide-react';
+import { useCopyToClipboard } from '../hooks/useCopyToClipboard';
 import { Category, DrillDownContext, Transaction } from '../types/finance';
 import {
   CategoryComparisonRow,
@@ -22,7 +20,10 @@ import {
 } from '../utils/categoryComparison';
 import { formatCurrency } from '../utils/defaults';
 import { exportYoYComparisonPdf } from '../utils/reportPdfExport';
+import { downloadCsvRows, serializeDelimitedRows } from '../utils/tabularExport';
 import { CategoryFilterTree, getFilterCategoryIds } from './CategoryFilterTree';
+import { ComparisonChartSection } from './ComparisonChartSection';
+import { ComparisonTableRow, ComparisonTotalsRow } from './ComparisonTableRow';
 import { ReportActionsBar } from './ReportActionsBar';
 
 interface CategoryAveragesComparisonViewProps {
@@ -45,23 +46,19 @@ export function CategoryAveragesComparisonView({
   categories,
   currency,
   onDrillDown,
-  onOpenImport,
   onGoToUncategorized,
 }: CategoryAveragesComparisonViewProps) {
   const focusYear = selectedYear;
 
-  // Prior years available for comparison (descending)
   const priorAvailableYears = useMemo(
     () => availableYears.filter((y) => y < focusYear).sort((a, b) => b - a),
     [availableYears, focusYear]
   );
 
-  // User-selected comparison years (default to only 1 most recent prior year)
-  const [selectedPriorYears, setSelectedPriorYears] = useState<number[]>(() => {
-    return priorAvailableYears.slice(0, 1);
-  });
+  const [selectedPriorYears, setSelectedPriorYears] = useState<number[]>(() =>
+    priorAvailableYears.slice(0, 1)
+  );
 
-  // When focusYear changes, ensure at least the most recent prior year is selected if none match
   useEffect(() => {
     setSelectedPriorYears((prev) => {
       const valid = prev.filter((y) => y < focusYear);
@@ -72,38 +69,24 @@ export function CategoryAveragesComparisonView({
     });
   }, [focusYear, priorAvailableYears]);
 
-  // Collapsible filter panel (collapsed by default)
   const [filtersExpanded, setFiltersExpanded] = useState(false);
-
-  // Flow filter: 'expense' (default), 'income', 'all'
   const [flowFilter, setFlowFilter] = useState<'expense' | 'income' | 'all'>('expense');
-
-  // By default, hide inactive categories across compared years
   const [showInactive, setShowInactive] = useState(false);
-
-  // Calculation basis: 'active' (default) vs 'calendar' (divide by 12)
   const [calcBasis, setCalcBasis] = useState<'active' | 'calendar'>('active');
-
-  // Search filter
   const [searchQuery, setSearchQuery] = useState('');
-
-  // Collapsed parents state
   const [collapsedParents, setCollapsedParents] = useState<Set<string>>(new Set());
-
-  // Sort option
   const [sortBy, setSortBy] = useState<'spend' | 'diff_asc' | 'diff_desc' | 'name'>('spend');
+  const { copied: copiedTsv, copyText } = useCopyToClipboard();
 
-  // Category filter selection (all non-excluded categories + Uncategorized selected by default)
   const allFilterCategoryIds = useMemo(
     () => getFilterCategoryIds(categories, { includeExcluded: false, includeUncategorized: true }),
     [categories]
   );
 
-  const [selectedCategoryIds, setSelectedCategoryIds] = useState<Set<string>>(() => {
-    return getFilterCategoryIds(categories, { includeExcluded: false, includeUncategorized: true });
-  });
+  const [selectedCategoryIds, setSelectedCategoryIds] = useState<Set<string>>(() =>
+    getFilterCategoryIds(categories, { includeExcluded: false, includeUncategorized: true })
+  );
 
-  // Sync category selection if categories populate after mount
   useEffect(() => {
     setSelectedCategoryIds((prev) => {
       if (prev.size === 0 && categories.length > 0) {
@@ -124,7 +107,6 @@ export function CategoryAveragesComparisonView({
 
   const isAllCategoriesSelected = selectedFilterCategoryCount >= totalFilterCategoryCount;
 
-  // Ensure selectedPriorYears stays in sync when focusYear changes
   const activeComparedYears = useMemo(() => {
     const validPriors = selectedPriorYears.filter((y) => y < focusYear);
     return [focusYear, ...validPriors].sort((a, b) => b - a);
@@ -181,15 +163,12 @@ export function CategoryAveragesComparisonView({
     setCollapsedParents(new Set());
   };
 
-  // Filter and sort rows
   const processRows = (rows: CategoryComparisonRow[]) => {
-    // 1. Inactive filter
     let filtered = rows;
     if (!showInactive) {
       filtered = filtered.filter((r) => r.hasActivityAnyYear);
     }
 
-    // 2. Search query
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase().trim();
       const matchingIds = new Set<string>();
@@ -202,7 +181,6 @@ export function CategoryAveragesComparisonView({
       filtered = filtered.filter((r) => matchingIds.has(r.id));
     }
 
-    // 3. Parent collapse hiding
     filtered = filtered.filter((r) => {
       if (r.isChild && r.parentId && collapsedParents.has(r.parentId)) {
         return false;
@@ -210,9 +188,7 @@ export function CategoryAveragesComparisonView({
       return true;
     });
 
-    // 4. Sort (only for flat views or within parents if sorting by metric)
     if (sortBy !== 'name') {
-      // Re-order top-level parents and non-child rows according to metric
       const topLevel = filtered.filter((r) => !r.isChild);
       const comparator = (a: CategoryComparisonRow, b: CategoryComparisonRow) => {
         if (sortBy === 'spend') return b.focusYearAvg - a.focusYearAvg;
@@ -248,7 +224,6 @@ export function CategoryAveragesComparisonView({
     [summary.incomeRows, showInactive, searchQuery, collapsedParents, sortBy]
   );
 
-  // Inactive counts
   const inactiveExpenseCount = useMemo(
     () => summary.expenseRows.filter((r) => !r.hasActivityAnyYear).length,
     [summary.expenseRows]
@@ -259,7 +234,6 @@ export function CategoryAveragesComparisonView({
   );
   const totalInactiveCount = inactiveExpenseCount + inactiveIncomeCount;
 
-  // Chart data: All top-level categories (respecting flow filter & inactive visibility)
   const topCategoriesForChart = useMemo(() => {
     const sourceRows =
       flowFilter === 'income'
@@ -302,7 +276,11 @@ export function CategoryAveragesComparisonView({
     });
   };
 
-  const openFlowYearDrillDown = (flow: 'income' | 'expense' | 'all', year: number, label: string) => {
+  const openFlowYearDrillDown = (
+    flow: 'income' | 'expense' | 'all',
+    year: number,
+    label: string
+  ) => {
     onDrillDown({
       title: label,
       subtitle: `${year} full year`,
@@ -314,8 +292,13 @@ export function CategoryAveragesComparisonView({
   };
 
   const immediatePrior = summary.immediatePriorYear;
-
-  const validPriorsList = activeComparedYears.filter((y) => y !== focusYear);
+  const validPriorsList = useMemo(
+    () => activeComparedYears.filter((y) => y !== focusYear),
+    [activeComparedYears, focusYear]
+  );
+  const showPriorMultiYearAvg = activeComparedYears.length > 2;
+  const totalTableColumns =
+    2 + validPriorsList.length + (showPriorMultiYearAvg ? 1 : 0) + (immediatePrior !== null ? 2 : 0);
 
   const focusYearTransactions = useMemo(
     () => transactionsByYear.get(focusYear) ?? [],
@@ -330,26 +313,16 @@ export function CategoryAveragesComparisonView({
     return count;
   }, [focusYearTransactions]);
 
-  const [copiedTsv, setCopiedTsv] = useState(false);
-
-  const buildComparisonCsvOrTsv = (sep: '\t' | ',') => {
-    const esc = (val: string | number) => {
-      const s = String(val);
-      if (sep === ',' && (s.includes(',') || s.includes('"'))) {
-        return `"${s.replace(/"/g, '""')}"`;
-      }
-      return s;
-    };
-    const header = [
-      'Section',
-      'Category',
-      ...activeComparedYears.map((y) => `${y} Avg/Mo`),
-      immediatePrior ? `Diff vs ${immediatePrior}` : 'Diff vs Prior',
-      immediatePrior ? `% vs ${immediatePrior}` : '% vs Prior',
-    ]
-      .map(esc)
-      .join(sep);
-    const lines = [header];
+  const buildComparisonExportRows = (): Array<Array<string | number>> => {
+    const rows: Array<Array<string | number>> = [
+      [
+        'Section',
+        'Category',
+        ...activeComparedYears.map((y) => `${y} Avg/Mo`),
+        immediatePrior ? `Diff vs ${immediatePrior}` : 'Diff vs Prior',
+        immediatePrior ? `% vs ${immediatePrior}` : '% vs Prior',
+      ],
+    ];
 
     const pushRow = (section: string, r: CategoryComparisonRow) => {
       const label = r.isChild ? `  ${r.name}` : r.name;
@@ -358,10 +331,8 @@ export function CategoryAveragesComparisonView({
       );
       const diff = r.diffVsPrevYear !== null ? r.diffVsPrevYear.toFixed(2) : '';
       const pct =
-        r.percentChangeVsPrevYear !== null
-          ? `${r.percentChangeVsPrevYear.toFixed(1)}%`
-          : '';
-      lines.push([section, label, ...yearVals, diff, pct].map(esc).join(sep));
+        r.percentChangeVsPrevYear !== null ? `${r.percentChangeVsPrevYear.toFixed(1)}%` : '';
+      rows.push([section, label, ...yearVals, diff, pct]);
     };
 
     if (flowFilter !== 'income') {
@@ -370,29 +341,15 @@ export function CategoryAveragesComparisonView({
     if (flowFilter !== 'expense') {
       for (const r of displayedIncomeRows) pushRow('Income', r);
     }
-    return lines.join('\n');
+    return rows;
   };
 
-  const handleCopyTsv = async () => {
-    try {
-      await navigator.clipboard.writeText(buildComparisonCsvOrTsv('\t'));
-      setCopiedTsv(true);
-      setTimeout(() => setCopiedTsv(false), 2200);
-    } catch {
-      // ignore clipboard errors
-    }
+  const handleCopyTsv = () => {
+    void copyText(serializeDelimitedRows(buildComparisonExportRows(), '\t'));
   };
 
   const handleDownloadCsv = () => {
-    const blob = new Blob([buildComparisonCsvOrTsv(',')], {
-      type: 'text/csv;charset=utf-8;',
-    });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `yoy-comparison-${focusYear}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadCsvRows(buildComparisonExportRows(), `yoy-comparison-${focusYear}.csv`);
   };
 
   const handleExportPdf = () => {
@@ -436,7 +393,7 @@ export function CategoryAveragesComparisonView({
         onExportPdf={handleExportPdf}
       />
 
-      {/* Collapsible Controls & Filters Bar (collapsed by default) */}
+      {/* Collapsible Controls & Filters Bar */}
       <div className="bg-slate-50/60 dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
         <div className="px-3 py-2 flex flex-wrap items-center justify-between gap-2">
           <button
@@ -485,7 +442,9 @@ export function CategoryAveragesComparisonView({
                 Reset
               </button>
             )}
-            <span className="hidden sm:inline">{topCategoriesForChart.length} top-level categories</span>
+            <span className="hidden sm:inline">
+              {topCategoriesForChart.length} top-level categories
+            </span>
           </div>
         </div>
 
@@ -493,7 +452,6 @@ export function CategoryAveragesComparisonView({
           <div className="px-3 pb-3 pt-2.5 border-t border-slate-200/80 dark:border-slate-800 space-y-3 bg-white dark:bg-[#161D22]">
             <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
               <div className="flex flex-wrap items-center gap-2">
-                {/* Compare with prior years toggles */}
                 {priorAvailableYears.length > 0 && (
                   <div>
                     <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 mb-0.5">
@@ -542,7 +500,6 @@ export function CategoryAveragesComparisonView({
                 </div>
               </div>
 
-              {/* Quick Filters */}
               <div className="flex flex-wrap items-center gap-2">
                 <div className="relative min-w-[150px] sm:min-w-[180px]">
                   <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -588,55 +545,38 @@ export function CategoryAveragesComparisonView({
                   }`}
                 >
                   {showInactive ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
-                  <span>{showInactive ? 'Showing Inactive' : `Hide Inactive (${totalInactiveCount})`}</span>
+                  <span>
+                    {showInactive ? 'Showing Inactive' : `Hide Inactive (${totalInactiveCount})`}
+                  </span>
                 </button>
               </div>
             </div>
 
-            {/* Sorting and Hierarchy Tools */}
             <div className="pt-2 border-t border-slate-100 dark:border-slate-800/80 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
               <div className="flex flex-wrap items-center gap-1.5">
                 <Filter className="w-3.5 h-3.5" />
                 <span>Sort by:</span>
-                <button
-                  type="button"
-                  onClick={() => setSortBy('spend')}
-                  className={`font-medium hover:underline ${
-                    sortBy === 'spend' ? 'text-blue-600 dark:text-blue-400 font-semibold' : ''
-                  }`}
-                >
-                  Highest Monthly Spend
-                </button>
-                <span>·</span>
-                <button
-                  type="button"
-                  onClick={() => setSortBy('diff_desc')}
-                  className={`font-medium hover:underline ${
-                    sortBy === 'diff_desc' ? 'text-blue-600 dark:text-blue-400 font-semibold' : ''
-                  }`}
-                >
-                  Highest Increase
-                </button>
-                <span>·</span>
-                <button
-                  type="button"
-                  onClick={() => setSortBy('diff_asc')}
-                  className={`font-medium hover:underline ${
-                    sortBy === 'diff_asc' ? 'text-blue-600 dark:text-blue-400 font-semibold' : ''
-                  }`}
-                >
-                  Highest Savings
-                </button>
-                <span>·</span>
-                <button
-                  type="button"
-                  onClick={() => setSortBy('name')}
-                  className={`font-medium hover:underline ${
-                    sortBy === 'name' ? 'text-blue-600 dark:text-blue-400 font-semibold' : ''
-                  }`}
-                >
-                  Category Order
-                </button>
+                {(
+                  [
+                    { id: 'spend', label: 'Highest Monthly Spend' },
+                    { id: 'diff_desc', label: 'Highest Increase' },
+                    { id: 'diff_asc', label: 'Highest Savings' },
+                    { id: 'name', label: 'Category Order' },
+                  ] as const
+                ).map((option, idx) => (
+                  <span key={option.id} className="inline-flex items-center gap-1.5">
+                    {idx > 0 && <span>·</span>}
+                    <button
+                      type="button"
+                      onClick={() => setSortBy(option.id)}
+                      className={`font-medium hover:underline ${
+                        sortBy === option.id ? 'text-blue-600 dark:text-blue-400 font-semibold' : ''
+                      }`}
+                    >
+                      {option.label}
+                    </button>
+                  </span>
+                ))}
               </div>
 
               <div className="flex items-center gap-2">
@@ -659,7 +599,6 @@ export function CategoryAveragesComparisonView({
               </div>
             </div>
 
-            {/* Category Tree Filter Section */}
             <div className="pt-2.5 border-t border-slate-100 dark:border-slate-800/80">
               <CategoryFilterTree
                 categories={categories}
@@ -673,7 +612,7 @@ export function CategoryAveragesComparisonView({
         )}
       </div>
 
-      {/* 3-Column KPI Strip (1 Row on mobile, matching user preference) */}
+      {/* 3-Column KPI Strip */}
       <div className="grid grid-cols-3 gap-1.5 sm:gap-3">
         <button
           type="button"
@@ -699,11 +638,17 @@ export function CategoryAveragesComparisonView({
                   {fmt(summary.expenseMonthlyDiff, true)}/mo
                 </span>
                 <span className="text-slate-400 text-[10px]">
-                  ({summary.expenseMonthlyPercent !== null ? `${summary.expenseMonthlyPercent > 0 ? '+' : ''}${summary.expenseMonthlyPercent.toFixed(1)}%` : ''} vs {immediatePrior})
+                  (
+                  {summary.expenseMonthlyPercent !== null
+                    ? `${summary.expenseMonthlyPercent > 0 ? '+' : ''}${summary.expenseMonthlyPercent.toFixed(1)}%`
+                    : ''}{' '}
+                  vs {immediatePrior})
                 </span>
               </>
             ) : (
-              <span className="text-slate-400">{summary.activeMonthsByYear.get(focusYear) ?? 1} active months</span>
+              <span className="text-slate-400">
+                {summary.activeMonthsByYear.get(focusYear) ?? 1} active months
+              </span>
             )}
           </p>
         </button>
@@ -732,11 +677,17 @@ export function CategoryAveragesComparisonView({
                   {fmt(summary.incomeMonthlyDiff, true)}/mo
                 </span>
                 <span className="text-slate-400 text-[10px]">
-                  ({summary.incomeMonthlyPercent !== null ? `${summary.incomeMonthlyPercent > 0 ? '+' : ''}${summary.incomeMonthlyPercent.toFixed(1)}%` : ''} vs {immediatePrior})
+                  (
+                  {summary.incomeMonthlyPercent !== null
+                    ? `${summary.incomeMonthlyPercent > 0 ? '+' : ''}${summary.incomeMonthlyPercent.toFixed(1)}%`
+                    : ''}{' '}
+                  vs {immediatePrior})
                 </span>
               </>
             ) : (
-              <span className="text-slate-400">{summary.activeMonthsByYear.get(focusYear) ?? 1} active months</span>
+              <span className="text-slate-400">
+                {summary.activeMonthsByYear.get(focusYear) ?? 1} active months
+              </span>
             )}
           </p>
         </button>
@@ -773,201 +724,79 @@ export function CategoryAveragesComparisonView({
       </div>
 
       {/* Highlights: Top Increases and Decreases vs Prior Year */}
-      {immediatePrior !== null && (summary.topExpenseIncreases.length > 0 || summary.topExpenseDecreases.length > 0) && (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          {summary.topExpenseIncreases.length > 0 && (
-            <div className="bg-white dark:bg-[#161D22] border border-slate-200 dark:border-slate-800 rounded-xl p-3 sm:p-3.5">
-              <div className="flex items-center gap-1.5 text-xs font-semibold text-rose-700 dark:text-rose-400 mb-2">
-                <TrendingUp className="w-4 h-4" />
-                <span>Largest Monthly Expense Increases vs {immediatePrior}</span>
-              </div>
-              <div className="space-y-1.5 divide-y divide-slate-100 dark:divide-slate-800/60">
-                {summary.topExpenseIncreases.slice(0, 3).map((cat) => (
-                  <button
-                    key={cat.id}
-                    type="button"
-                    onClick={() => openCellDrillDown(cat, focusYear)}
-                    className="w-full pt-1.5 first:pt-0 flex items-center justify-between text-xs text-left group"
-                  >
-                    <span className="font-medium text-slate-800 dark:text-slate-200 group-hover:text-blue-600 dark:group-hover:text-blue-400 truncate">
-                      {cat.name}
-                    </span>
-                    <span className="font-mono tabular-nums font-semibold text-rose-600 dark:text-rose-400 shrink-0 ml-2">
-                      +{fmt(cat.diffVsPrevYear ?? 0)}/mo{' '}
-                      <span className="text-[11px] text-slate-400 font-normal">
-                        ({fmt(cat.prevYearAvg ?? 0)} → {fmt(cat.focusYearAvg)})
-                      </span>
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {summary.topExpenseDecreases.length > 0 && (
-            <div className="bg-white dark:bg-[#161D22] border border-slate-200 dark:border-slate-800 rounded-xl p-3 sm:p-3.5">
-              <div className="flex items-center gap-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-400 mb-2">
-                <TrendingDown className="w-4 h-4" />
-                <span>Largest Monthly Expense Savings vs {immediatePrior}</span>
-              </div>
-              <div className="space-y-1.5 divide-y divide-slate-100 dark:divide-slate-800/60">
-                {summary.topExpenseDecreases.slice(0, 3).map((cat) => (
-                  <button
-                    key={cat.id}
-                    type="button"
-                    onClick={() => openCellDrillDown(cat, focusYear)}
-                    className="w-full pt-1.5 first:pt-0 flex items-center justify-between text-xs text-left group"
-                  >
-                    <span className="font-medium text-slate-800 dark:text-slate-200 group-hover:text-blue-600 dark:group-hover:text-blue-400 truncate">
-                      {cat.name}
-                    </span>
-                    <span className="font-mono tabular-nums font-semibold text-emerald-700 dark:text-emerald-400 shrink-0 ml-2">
-                      {fmt(cat.diffVsPrevYear ?? 0)}/mo{' '}
-                      <span className="text-[11px] text-slate-400 font-normal">
-                        ({fmt(cat.prevYearAvg ?? 0)} → {fmt(cat.focusYearAvg)})
-                      </span>
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Visual Chart: All Top-Level Categories Compared Side-by-Side */}
-      {topCategoriesForChart.length > 0 && (
-        <div className="bg-white dark:bg-[#161D22] border border-slate-200 dark:border-slate-800 rounded-xl p-3.5 sm:p-4 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="font-display font-semibold text-sm text-slate-900 dark:text-slate-100">
-                Top Categories: Monthly {flowFilter === 'income' ? 'Income' : flowFilter === 'all' ? 'Cashflow' : 'Spending'} Comparison
-              </h2>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                All top-level categories across compared years · Current year highlighted in blue (click category to inspect)
-              </p>
-            </div>
-            {/* Year Legend */}
-            <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600 dark:text-slate-400 font-mono">
-              {activeComparedYears.map((yr, idx) => {
-                const isFocus = yr === focusYear;
-                return (
-                  <span key={yr} className="inline-flex items-center gap-1.5">
-                    <span
-                      className={`w-2.5 h-2.5 rounded-xs ${
-                        isFocus
-                          ? 'bg-blue-600 dark:bg-blue-500 ring-1 ring-blue-600/30'
-                          : idx === 1
-                          ? 'bg-slate-400/85 dark:bg-slate-500/85'
-                          : idx === 2
-                          ? 'bg-slate-300 dark:bg-slate-600'
-                          : 'bg-slate-200 dark:bg-slate-700'
-                      }`}
-                    />
-                    <span className={isFocus ? 'font-bold text-blue-700 dark:text-blue-400' : 'text-slate-500 dark:text-slate-400'}>
-                      {yr}{isFocus ? ' (Current)' : ''}
-                    </span>
-                  </span>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="space-y-3 pt-1">
-            {topCategoriesForChart.map((cat) => {
-              return (
-                <div key={cat.id} className="space-y-1">
-                  <div className="flex items-center justify-between gap-2 text-xs">
+      {immediatePrior !== null &&
+        (summary.topExpenseIncreases.length > 0 || summary.topExpenseDecreases.length > 0) && (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {summary.topExpenseIncreases.length > 0 && (
+              <div className="bg-white dark:bg-[#161D22] border border-slate-200 dark:border-slate-800 rounded-xl p-3 sm:p-3.5">
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-rose-700 dark:text-rose-400 mb-2">
+                  <TrendingUp className="w-4 h-4" />
+                  <span>Largest Monthly Expense Increases vs {immediatePrior}</span>
+                </div>
+                <div className="space-y-1.5 divide-y divide-slate-100 dark:divide-slate-800/60">
+                  {summary.topExpenseIncreases.slice(0, 3).map((cat) => (
                     <button
+                      key={cat.id}
                       type="button"
                       onClick={() => openCellDrillDown(cat, focusYear)}
-                      className="font-medium text-slate-800 dark:text-slate-200 hover:text-blue-600 dark:hover:text-blue-400 truncate text-left"
+                      className="w-full pt-1.5 first:pt-0 flex items-center justify-between text-xs text-left group"
                     >
-                      {cat.name}
-                    </button>
-                    <div className="flex items-center gap-2 font-mono tabular-nums text-[11px] text-slate-600 dark:text-slate-400 shrink-0">
-                      <span className="font-semibold text-blue-700 dark:text-blue-400">
-                        {fmt(cat.focusYearAvg)}/mo
+                      <span className="font-medium text-slate-800 dark:text-slate-200 group-hover:text-blue-600 dark:group-hover:text-blue-400 truncate">
+                        {cat.name}
                       </span>
-                      {cat.diffVsPrevYear !== null && (
-                        <span
-                          className={`text-[10px] font-semibold ${
-                            cat.diffVsPrevYear > 0
-                              ? cat.flow === 'income'
-                                ? 'text-emerald-700 dark:text-emerald-400'
-                                : 'text-rose-600 dark:text-rose-400'
-                              : cat.flow === 'income'
-                              ? 'text-rose-600 dark:text-rose-400'
-                              : 'text-emerald-700 dark:text-emerald-400'
-                          }`}
-                        >
-                          ({cat.diffVsPrevYear > 0 ? '+' : ''}
-                          {fmt(cat.diffVsPrevYear)} vs {immediatePrior})
+                      <span className="font-mono tabular-nums font-semibold text-rose-600 dark:text-rose-400 shrink-0 ml-2">
+                        +{fmt(cat.diffVsPrevYear ?? 0)}/mo{' '}
+                        <span className="text-[11px] text-slate-400 font-normal">
+                          ({fmt(cat.prevYearAvg ?? 0)} → {fmt(cat.focusYearAvg)})
                         </span>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Multi-bar group */}
-                  <div className="space-y-1">
-                    {activeComparedYears.map((yr, idx) => {
-                      const stat = cat.byYear.get(yr);
-                      const avg = stat?.monthlyAvg ?? 0;
-                      const pct = avg > 0 ? Math.max(2, Math.min(100, (avg / maxChartBar) * 100)) : 0;
-                      const isFocus = yr === focusYear;
-
-                      return (
-                        <div key={yr} className="flex items-center gap-2 text-[10px] font-mono">
-                          <span
-                            className={`w-8 shrink-0 tabular-nums ${
-                              isFocus
-                                ? 'font-bold text-blue-700 dark:text-blue-400'
-                                : 'text-slate-400 dark:text-slate-500'
-                            }`}
-                          >
-                            {yr}
-                          </span>
-                          <div className="flex-1 h-2.5 flex items-center">
-                            <div
-                              className={`w-full bg-slate-100 dark:bg-slate-800/80 rounded-full overflow-hidden ${
-                                isFocus ? 'h-2.5' : 'h-1.5'
-                              }`}
-                            >
-                              {pct > 0 && (
-                                <div
-                                  style={{ width: `${pct}%` }}
-                                  className={`h-full rounded-full transition-all duration-200 ${
-                                    isFocus
-                                      ? 'bg-blue-600 dark:bg-blue-500'
-                                      : idx === 1
-                                      ? 'bg-slate-400/85 dark:bg-slate-500/85'
-                                      : idx === 2
-                                      ? 'bg-slate-300 dark:bg-slate-600'
-                                      : 'bg-slate-200 dark:bg-slate-700'
-                                  }`}
-                                />
-                              )}
-                            </div>
-                          </div>
-                          <span
-                            className={`w-16 text-right tabular-nums shrink-0 ${
-                              isFocus
-                                ? 'font-bold text-slate-900 dark:text-slate-100'
-                                : 'font-normal text-slate-400 dark:text-slate-500'
-                            }`}
-                          >
-                            {fmt(avg)}
-                          </span>
-                        </div>
-                      );
-                    })}
-                  </div>
+                      </span>
+                    </button>
+                  ))}
                 </div>
-              );
-            })}
+              </div>
+            )}
+
+            {summary.topExpenseDecreases.length > 0 && (
+              <div className="bg-white dark:bg-[#161D22] border border-slate-200 dark:border-slate-800 rounded-xl p-3 sm:p-3.5">
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-400 mb-2">
+                  <TrendingDown className="w-4 h-4" />
+                  <span>Largest Monthly Expense Savings vs {immediatePrior}</span>
+                </div>
+                <div className="space-y-1.5 divide-y divide-slate-100 dark:divide-slate-800/60">
+                  {summary.topExpenseDecreases.slice(0, 3).map((cat) => (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      onClick={() => openCellDrillDown(cat, focusYear)}
+                      className="w-full pt-1.5 first:pt-0 flex items-center justify-between text-xs text-left group"
+                    >
+                      <span className="font-medium text-slate-800 dark:text-slate-200 group-hover:text-blue-600 dark:group-hover:text-blue-400 truncate">
+                        {cat.name}
+                      </span>
+                      <span className="font-mono tabular-nums font-semibold text-emerald-700 dark:text-emerald-400 shrink-0 ml-2">
+                        {fmt(cat.diffVsPrevYear ?? 0)}/mo{' '}
+                        <span className="text-[11px] text-slate-400 font-normal">
+                          ({fmt(cat.prevYearAvg ?? 0)} → {fmt(cat.focusYearAvg)})
+                        </span>
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
-        </div>
-      )}
+        )}
+
+      <ComparisonChartSection
+        flowFilter={flowFilter}
+        activeComparedYears={activeComparedYears}
+        focusYear={focusYear}
+        immediatePrior={immediatePrior}
+        topCategoriesForChart={topCategoriesForChart}
+        maxChartBar={maxChartBar}
+        currency={currency}
+        onSelectCategory={openCellDrillDown}
+      />
 
       {/* Main Multi-Year Comparison Table */}
       <div className="bg-white dark:bg-[#161D22] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden shadow-xs">
@@ -983,9 +812,16 @@ export function CategoryAveragesComparisonView({
 
           <div className="flex items-center gap-2.5">
             <div className="text-[11px] text-slate-500 dark:text-slate-400 font-mono hidden sm:block">
-              Focus: <span className="font-semibold text-blue-600 dark:text-blue-400">{focusYear}</span>
+              Focus:{' '}
+              <span className="font-semibold text-blue-600 dark:text-blue-400">{focusYear}</span>
               {immediatePrior !== null && (
-                <> · Compared with <span className="font-medium text-slate-700 dark:text-slate-300">{immediatePrior}</span></>
+                <>
+                  {' '}
+                  · Compared with{' '}
+                  <span className="font-medium text-slate-700 dark:text-slate-300">
+                    {immediatePrior}
+                  </span>
+                </>
               )}
             </div>
           </div>
@@ -998,32 +834,25 @@ export function CategoryAveragesComparisonView({
                 <th scope="col" className="py-2.5 px-3 min-w-[180px] sm:min-w-[220px]">
                   Category
                 </th>
-
-                {/* Focus Year Column */}
                 <th
                   scope="col"
                   className="py-2.5 px-3 text-right min-w-[95px] bg-blue-50/70 dark:bg-blue-950/40 text-blue-900 dark:text-blue-200 font-mono"
                 >
                   {focusYear} Avg/mo
                 </th>
-
-                {/* Prior Years Columns */}
-                {activeComparedYears
-                  .filter((y) => y !== focusYear)
-                  .map((yr) => (
-                    <th key={yr} scope="col" className="py-2.5 px-3 text-right min-w-[90px] font-mono">
-                      {yr} Avg/mo
-                    </th>
-                  ))}
-
-                {/* Prior Years Multi-year Average */}
-                {activeComparedYears.length > 2 && (
-                  <th scope="col" className="py-2.5 px-3 text-right min-w-[95px] font-mono text-slate-500">
+                {validPriorsList.map((yr) => (
+                  <th key={yr} scope="col" className="py-2.5 px-3 text-right min-w-[90px] font-mono">
+                    {yr} Avg/mo
+                  </th>
+                ))}
+                {showPriorMultiYearAvg && (
+                  <th
+                    scope="col"
+                    className="py-2.5 px-3 text-right min-w-[95px] font-mono text-slate-500"
+                  >
                     Prior Yrs Avg
                   </th>
                 )}
-
-                {/* Difference vs Immediate Prior Year */}
                 {immediatePrior !== null && (
                   <>
                     <th scope="col" className="py-2.5 px-3 text-right min-w-[100px] font-mono">
@@ -1038,11 +867,10 @@ export function CategoryAveragesComparisonView({
             </thead>
 
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70 font-mono">
-              {/* Expense Section Header */}
               {(flowFilter === 'expense' || flowFilter === 'all') && (
                 <>
                   <tr className="bg-slate-100/60 dark:bg-slate-800/40 font-sans text-xs font-semibold text-slate-700 dark:text-slate-300">
-                    <td colSpan={2 + (activeComparedYears.length - 1) + (activeComparedYears.length > 2 ? 1 : 0) + (immediatePrior ? 2 : 0)} className="py-2 px-3">
+                    <td colSpan={totalTableColumns} className="py-2 px-3">
                       EXPENSES ({displayedExpenseRows.length} categories)
                     </td>
                   </tr>
@@ -1050,74 +878,48 @@ export function CategoryAveragesComparisonView({
                   {displayedExpenseRows.length === 0 ? (
                     <tr>
                       <td
-                        colSpan={8}
+                        colSpan={totalTableColumns}
                         className="py-4 text-center text-xs text-slate-400 font-sans"
                       >
                         No expense categories match current filters.
                       </td>
                     </tr>
                   ) : (
-                    displayedExpenseRows.map((row) => renderRow(row))
+                    displayedExpenseRows.map((row) => (
+                      <ComparisonTableRow
+                        key={row.id}
+                        row={row}
+                        focusYear={focusYear}
+                        priorYears={validPriorsList}
+                        showPriorMultiYearAvg={showPriorMultiYearAvg}
+                        immediatePrior={immediatePrior}
+                        currency={currency}
+                        isCollapsed={collapsedParents.has(row.id)}
+                        onToggleCollapse={toggleParentCollapse}
+                        onDrillDown={openCellDrillDown}
+                      />
+                    ))
                   )}
 
-                  {/* Expense Totals Row */}
-                  <tr className="bg-slate-50 dark:bg-slate-900/40 font-semibold border-t-2 border-slate-200 dark:border-slate-700">
-                    <td className="py-2.5 px-3 font-sans text-slate-900 dark:text-slate-100">
-                      Total Monthly Expenses
-                    </td>
-                    <td className="py-2.5 px-3 text-right bg-blue-50/70 dark:bg-blue-950/40 text-slate-900 dark:text-slate-100">
-                      {fmt(summary.focusExpenseMonthlyAvg)}
-                    </td>
-                    {activeComparedYears
-                      .filter((y) => y !== focusYear)
-                      .map((yr) => (
-                        <td key={yr} className="py-2.5 px-3 text-right text-slate-700 dark:text-slate-300">
-                          {fmt(summary.monthlyAvgExpensesByYear.get(yr) ?? 0)}
-                        </td>
-                      ))}
-                    {activeComparedYears.length > 2 && (
-                      <td className="py-2.5 px-3 text-right text-slate-500">
-                        {fmt(
-                          activeComparedYears
-                            .filter((y) => y !== focusYear)
-                            .reduce((s, yr) => s + (summary.monthlyAvgExpensesByYear.get(yr) ?? 0), 0) /
-                            Math.max(1, activeComparedYears.length - 1)
-                        )}
-                      </td>
-                    )}
-                    {immediatePrior !== null && (
-                      <>
-                        <td
-                          className={`py-2.5 px-3 text-right ${
-                            (summary.expenseMonthlyDiff ?? 0) > 0
-                              ? 'text-rose-600 dark:text-rose-400'
-                              : 'text-emerald-700 dark:text-emerald-400'
-                          }`}
-                        >
-                          {summary.expenseMonthlyDiff !== null ? fmt(summary.expenseMonthlyDiff, true) : '—'}
-                        </td>
-                        <td
-                          className={`py-2.5 px-3 text-right ${
-                            (summary.expenseMonthlyPercent ?? 0) > 0
-                              ? 'text-rose-600 dark:text-rose-400'
-                              : 'text-emerald-700 dark:text-emerald-400'
-                          }`}
-                        >
-                          {summary.expenseMonthlyPercent !== null
-                            ? `${summary.expenseMonthlyPercent > 0 ? '+' : ''}${summary.expenseMonthlyPercent.toFixed(1)}%`
-                            : '—'}
-                        </td>
-                      </>
-                    )}
-                  </tr>
+                  <ComparisonTotalsRow
+                    variant="expense"
+                    label="Total Monthly Expenses"
+                    focusValue={summary.focusExpenseMonthlyAvg}
+                    priorYears={validPriorsList}
+                    monthlyAvgByYear={summary.monthlyAvgExpensesByYear}
+                    showPriorMultiYearAvg={showPriorMultiYearAvg}
+                    immediatePrior={immediatePrior}
+                    diff={summary.expenseMonthlyDiff}
+                    percent={summary.expenseMonthlyPercent}
+                    currency={currency}
+                  />
                 </>
               )}
 
-              {/* Income Section Header */}
               {(flowFilter === 'income' || flowFilter === 'all') && (
                 <>
                   <tr className="bg-slate-100/60 dark:bg-slate-800/40 font-sans text-xs font-semibold text-slate-700 dark:text-slate-300">
-                    <td colSpan={2 + (activeComparedYears.length - 1) + (activeComparedYears.length > 2 ? 1 : 0) + (immediatePrior ? 2 : 0)} className="py-2 px-3">
+                    <td colSpan={totalTableColumns} className="py-2 px-3">
                       INCOME ({displayedIncomeRows.length} categories)
                     </td>
                   </tr>
@@ -1125,70 +927,44 @@ export function CategoryAveragesComparisonView({
                   {displayedIncomeRows.length === 0 ? (
                     <tr>
                       <td
-                        colSpan={8}
+                        colSpan={totalTableColumns}
                         className="py-4 text-center text-xs text-slate-400 font-sans"
                       >
                         No income categories match current filters.
                       </td>
                     </tr>
                   ) : (
-                    displayedIncomeRows.map((row) => renderRow(row))
+                    displayedIncomeRows.map((row) => (
+                      <ComparisonTableRow
+                        key={row.id}
+                        row={row}
+                        focusYear={focusYear}
+                        priorYears={validPriorsList}
+                        showPriorMultiYearAvg={showPriorMultiYearAvg}
+                        immediatePrior={immediatePrior}
+                        currency={currency}
+                        isCollapsed={collapsedParents.has(row.id)}
+                        onToggleCollapse={toggleParentCollapse}
+                        onDrillDown={openCellDrillDown}
+                      />
+                    ))
                   )}
 
-                  {/* Income Totals Row */}
-                  <tr className="bg-slate-50 dark:bg-slate-900/40 font-semibold border-t-2 border-slate-200 dark:border-slate-700">
-                    <td className="py-2.5 px-3 font-sans text-slate-900 dark:text-slate-100">
-                      Total Monthly Income
-                    </td>
-                    <td className="py-2.5 px-3 text-right bg-blue-50/70 dark:bg-blue-950/40 text-emerald-700 dark:text-emerald-400">
-                      {fmt(summary.focusIncomeMonthlyAvg)}
-                    </td>
-                    {activeComparedYears
-                      .filter((y) => y !== focusYear)
-                      .map((yr) => (
-                        <td key={yr} className="py-2.5 px-3 text-right text-emerald-700 dark:text-emerald-400">
-                          {fmt(summary.monthlyAvgIncomeByYear.get(yr) ?? 0)}
-                        </td>
-                      ))}
-                    {activeComparedYears.length > 2 && (
-                      <td className="py-2.5 px-3 text-right text-emerald-700/80">
-                        {fmt(
-                          activeComparedYears
-                            .filter((y) => y !== focusYear)
-                            .reduce((s, yr) => s + (summary.monthlyAvgIncomeByYear.get(yr) ?? 0), 0) /
-                            Math.max(1, activeComparedYears.length - 1)
-                        )}
-                      </td>
-                    )}
-                    {immediatePrior !== null && (
-                      <>
-                        <td
-                          className={`py-2.5 px-3 text-right ${
-                            (summary.incomeMonthlyDiff ?? 0) >= 0
-                              ? 'text-emerald-700 dark:text-emerald-400'
-                              : 'text-rose-600 dark:text-rose-400'
-                          }`}
-                        >
-                          {summary.incomeMonthlyDiff !== null ? fmt(summary.incomeMonthlyDiff, true) : '—'}
-                        </td>
-                        <td
-                          className={`py-2.5 px-3 text-right ${
-                            (summary.incomeMonthlyPercent ?? 0) >= 0
-                              ? 'text-emerald-700 dark:text-emerald-400'
-                              : 'text-rose-600 dark:text-rose-400'
-                          }`}
-                        >
-                          {summary.incomeMonthlyPercent !== null
-                            ? `${summary.incomeMonthlyPercent > 0 ? '+' : ''}${summary.incomeMonthlyPercent.toFixed(1)}%`
-                            : '—'}
-                        </td>
-                      </>
-                    )}
-                  </tr>
+                  <ComparisonTotalsRow
+                    variant="income"
+                    label="Total Monthly Income"
+                    focusValue={summary.focusIncomeMonthlyAvg}
+                    priorYears={validPriorsList}
+                    monthlyAvgByYear={summary.monthlyAvgIncomeByYear}
+                    showPriorMultiYearAvg={showPriorMultiYearAvg}
+                    immediatePrior={immediatePrior}
+                    diff={summary.incomeMonthlyDiff}
+                    percent={summary.incomeMonthlyPercent}
+                    currency={currency}
+                  />
                 </>
               )}
 
-              {/* Net Cashflow Summary Row */}
               {flowFilter === 'all' && (
                 <tr className="bg-blue-50/50 dark:bg-blue-950/30 font-bold border-t-2 border-blue-300 dark:border-blue-800 text-xs">
                   <td className="py-2.5 px-3 font-sans text-blue-950 dark:text-blue-100">
@@ -1203,28 +979,28 @@ export function CategoryAveragesComparisonView({
                   >
                     {fmt(summary.focusNetMonthlyAvg, true)}
                   </td>
-                  {activeComparedYears
-                    .filter((y) => y !== focusYear)
-                    .map((yr) => {
-                      const net = summary.monthlyAvgNetByYear.get(yr) ?? 0;
-                      return (
-                        <td
-                          key={yr}
-                          className={`py-2.5 px-3 text-right font-bold ${
-                            net >= 0 ? 'text-slate-800 dark:text-slate-200' : 'text-rose-600 dark:text-rose-400'
-                          }`}
-                        >
-                          {fmt(net, true)}
-                        </td>
-                      );
-                    })}
-                  {activeComparedYears.length > 2 && (
+                  {validPriorsList.map((yr) => {
+                    const net = summary.monthlyAvgNetByYear.get(yr) ?? 0;
+                    return (
+                      <td
+                        key={yr}
+                        className={`py-2.5 px-3 text-right font-bold ${
+                          net >= 0
+                            ? 'text-slate-800 dark:text-slate-200'
+                            : 'text-rose-600 dark:text-rose-400'
+                        }`}
+                      >
+                        {fmt(net, true)}
+                      </td>
+                    );
+                  })}
+                  {showPriorMultiYearAvg && (
                     <td className="py-2.5 px-3 text-right text-slate-500">
                       {fmt(
-                        activeComparedYears
-                          .filter((y) => y !== focusYear)
-                          .reduce((s, yr) => s + (summary.monthlyAvgNetByYear.get(yr) ?? 0), 0) /
-                          Math.max(1, activeComparedYears.length - 1),
+                        validPriorsList.reduce(
+                          (s, yr) => s + (summary.monthlyAvgNetByYear.get(yr) ?? 0),
+                          0
+                        ) / Math.max(1, validPriorsList.length),
                         true
                       )}
                     </td>
@@ -1238,7 +1014,9 @@ export function CategoryAveragesComparisonView({
                             : 'text-rose-600 dark:text-rose-400'
                         }`}
                       >
-                        {summary.netMonthlyDiff !== null ? fmt(summary.netMonthlyDiff, true) : '—'}
+                        {summary.netMonthlyDiff !== null
+                          ? fmt(summary.netMonthlyDiff, true)
+                          : '—'}
                       </td>
                       <td className="py-2.5 px-3 text-right text-slate-400">—</td>
                     </>
@@ -1249,11 +1027,11 @@ export function CategoryAveragesComparisonView({
           </table>
         </div>
 
-        {/* Inactive Category Count Footer */}
         {!showInactive && totalInactiveCount > 0 && (
           <div className="px-3.5 py-2.5 bg-slate-50 dark:bg-slate-900/50 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
             <span>
-              Hiding {totalInactiveCount} inactive categories with $0 activity across compared years.
+              Hiding {totalInactiveCount} inactive categories with $0 activity across compared
+              years.
             </span>
             <button
               type="button"
@@ -1267,133 +1045,4 @@ export function CategoryAveragesComparisonView({
       </div>
     </div>
   );
-
-  function renderRow(row: CategoryComparisonRow) {
-    const isParent = row.isParent;
-    const isChild = row.isChild;
-    const isCollapsed = collapsedParents.has(row.id);
-
-    // Color logic for difference:
-    // If expense: higher spend is rose (+), lower spend is emerald (-)
-    // If income: higher income is emerald (+), lower income is rose (-)
-    const isExpense = row.flow === 'expense';
-    const diff = row.diffVsPrevYear;
-    const pct = row.percentChangeVsPrevYear;
-
-    let diffColor = 'text-slate-400';
-    if (diff !== null && Math.abs(diff) > 0.4) {
-      if (isExpense) {
-        diffColor = diff > 0 ? 'text-rose-600 dark:text-rose-400 font-semibold' : 'text-emerald-700 dark:text-emerald-400 font-semibold';
-      } else {
-        diffColor = diff > 0 ? 'text-emerald-700 dark:text-emerald-400 font-semibold' : 'text-rose-600 dark:text-rose-400 font-semibold';
-      }
-    }
-
-    return (
-      <tr
-        key={row.id}
-        className={`hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors ${
-          isParent ? 'font-semibold bg-slate-50/40 dark:bg-slate-900/20' : ''
-        } ${isChild ? 'text-slate-600 dark:text-slate-300' : 'text-slate-900 dark:text-slate-100'}`}
-      >
-        {/* Category Name Column with collapse toggle and indentation */}
-        <td className="py-2 px-3 font-sans">
-          <div className="flex items-center gap-1.5 min-w-0">
-            {isChild && <span className="w-3.5 inline-block text-slate-300 dark:text-slate-700">└</span>}
-            {isParent ? (
-              <button
-                type="button"
-                onClick={() => toggleParentCollapse(row.id)}
-                className="p-0.5 -ml-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded shrink-0"
-                aria-label={isCollapsed ? `Expand ${row.name}` : `Collapse ${row.name}`}
-              >
-                {isCollapsed ? <ChevronRight className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-              </button>
-            ) : null}
-            <button
-              type="button"
-              onClick={() => openCellDrillDown(row, focusYear)}
-              className="hover:text-blue-600 dark:hover:text-blue-400 truncate text-left"
-              title={`${row.name} (Click to inspect transactions)`}
-            >
-              {row.name}
-            </button>
-            {row.isUncategorized && (
-              <span className="text-[10px] text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-900/60 px-1.5 py-0.2 rounded-md font-sans">
-                uncat
-              </span>
-            )}
-          </div>
-        </td>
-
-        {/* Focus Year Column */}
-        <td className="py-2 px-3 text-right bg-blue-50/50 dark:bg-blue-950/30">
-          <button
-            type="button"
-            onClick={() => openCellDrillDown(row, focusYear)}
-            className="hover:underline hover:text-blue-600 dark:hover:text-blue-400 font-semibold"
-          >
-            {fmt(row.focusYearAvg)}
-          </button>
-        </td>
-
-        {/* Prior Years Columns */}
-        {activeComparedYears
-          .filter((y) => y !== focusYear)
-          .map((yr) => {
-            const stat = row.byYear.get(yr);
-            const avg = stat?.monthlyAvg ?? 0;
-            return (
-              <td key={yr} className="py-2 px-3 text-right">
-                <button
-                  type="button"
-                  disabled={!stat || stat.txCount === 0}
-                  onClick={() => openCellDrillDown(row, yr)}
-                  className="hover:underline disabled:opacity-40 disabled:hover:no-underline"
-                >
-                  {fmt(avg)}
-                </button>
-              </td>
-            );
-          })}
-
-        {/* Prior Years Average Column (if >1 prior year) */}
-        {activeComparedYears.length > 2 && (
-          <td className="py-2 px-3 text-right text-slate-500 font-medium">
-            {row.priorYearsAvg !== null ? fmt(row.priorYearsAvg) : '—'}
-          </td>
-        )}
-
-        {/* Diff vs Immediate Prior Year */}
-        {immediatePrior !== null && (
-          <>
-            <td className={`py-2 px-3 text-right ${diffColor}`}>
-              {diff !== null && Math.abs(diff) > 0.4 ? (
-                <span className="inline-flex items-center gap-0.5 justify-end">
-                  {diff > 0 ? <ArrowUpRight className="w-3 h-3 shrink-0" /> : <ArrowDownRight className="w-3 h-3 shrink-0" />}
-                  {fmt(diff, true)}
-                </span>
-              ) : diff !== null ? (
-                '0'
-              ) : (
-                '—'
-              )}
-            </td>
-            <td className={`py-2 px-3 text-right ${diffColor}`}>
-              {pct !== null ? (
-                <span>
-                  {pct > 0 ? '+' : ''}
-                  {pct.toFixed(0)}%
-                </span>
-              ) : diff !== null && diff > 0 ? (
-                <span className="text-[10px] text-blue-600 dark:text-blue-400">new</span>
-              ) : (
-                '—'
-              )}
-            </td>
-          </>
-        )}
-      </tr>
-    );
-  }
 }

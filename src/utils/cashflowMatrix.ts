@@ -1,4 +1,5 @@
 import { Category, Transaction } from '../types/finance';
+import { groupCategoriesByFlow } from './categories';
 
 export interface MatrixRow {
   id: string;
@@ -87,32 +88,12 @@ export function computeAnnualCashflow(
   }
 
   const buildFlowRows = (flow: 'income' | 'expense'): MatrixRow[] => {
-    const childrenByParent = new Map<string, Category[]>();
-    const parents: Category[] = [];
-
-    for (const c of categories) {
-      if (c.type !== flow) continue;
-      if (!c.parentId) {
-        parents.push(c);
-      } else {
-        let list = childrenByParent.get(c.parentId);
-        if (!list) {
-          list = [];
-          childrenByParent.set(c.parentId, list);
-        }
-        list.push(c);
-      }
-    }
-
-    const byName = (a: Category, b: Category) =>
-      a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }) ||
-      a.name.localeCompare(b.name);
-    parents.sort(byName);
+    const { parents, childrenByParent } = groupCategoriesByFlow(categories, flow);
 
     const rows: MatrixRow[] = [];
 
     for (const parent of parents) {
-      const children = (childrenByParent.get(parent.id) ?? []).sort(byName);
+      const children = childrenByParent.get(parent.id) ?? [];
 
       const parentDirect = directByCat.get(parent.id) ?? new Array(12).fill(0);
       const aggregated = [...parentDirect];

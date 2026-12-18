@@ -8,6 +8,31 @@ export interface PreparedRule {
   terms?: string[];
 }
 
+export function compileRule(rule: CategorizationRule): PreparedRule {
+  const trimmed = rule.keyword.trim();
+  if (rule.matchType === 'regex') {
+    let regex: RegExp | undefined;
+    try {
+      regex = new RegExp(trimmed, 'i');
+    } catch {
+      // invalid regex fallback
+    }
+    return { rule, appliesTo: rule.appliesTo, matchType: 'regex', regex };
+  }
+
+  const terms = trimmed
+    .split(',')
+    .map((t) => t.trim().toLowerCase())
+    .filter(Boolean);
+
+  return {
+    rule,
+    appliesTo: rule.appliesTo,
+    matchType: rule.matchType,
+    terms,
+  };
+}
+
 /**
  * Pre-compiles and filters rules once to enable high-speed batch matching over 10k+ items
  */
@@ -20,30 +45,37 @@ export function prepareRules(
     .filter((r) => r.enabled && r.keyword.trim().length > 0 && validCategoryIds.has(r.categoryId))
     .sort((a, b) => a.priority - b.priority);
 
-  return sorted.map((r) => {
-    const trimmed = r.keyword.trim();
-    if (r.matchType === 'regex') {
-      let regex: RegExp | undefined;
-      try {
-        regex = new RegExp(trimmed, 'i');
-      } catch {
-        // invalid regex fallback
-      }
-      return { rule: r, appliesTo: r.appliesTo, matchType: 'regex', regex };
+  return sorted.map(compileRule);
+}
+
+export function doesPreparedRuleMatch(
+  prep: PreparedRule,
+  descTrimmed: string,
+  descLower: string,
+  flowDirection: 'income' | 'expense'
+): boolean {
+  if (prep.appliesTo !== 'all' && prep.appliesTo !== flowDirection) {
+    return false;
+  }
+
+  if (prep.matchType === 'regex') {
+    return Boolean(prep.regex && prep.regex.test(descTrimmed));
+  }
+
+  const terms = prep.terms;
+  if (!terms || terms.length === 0) return false;
+
+  if (prep.matchType === 'startsWith') {
+    for (let i = 0; i < terms.length; i += 1) {
+      if (descLower.startsWith(terms[i])) return true;
     }
+    return false;
+  }
 
-    const terms = trimmed
-      .split(',')
-      .map((t) => t.trim().toLowerCase())
-      .filter(Boolean);
-
-    return {
-      rule: r,
-      appliesTo: r.appliesTo,
-      matchType: r.matchType,
-      terms,
-    };
-  });
+  for (let i = 0; i < terms.length; i += 1) {
+    if (descLower.includes(terms[i])) return true;
+  }
+  return false;
 }
 
 export function matchTransactionAgainstPreparedRules(
@@ -56,28 +88,8 @@ export function matchTransactionAgainstPreparedRules(
   const descLower = descTrimmed.toLowerCase();
 
   for (const prep of preparedRules) {
-    if (prep.appliesTo !== 'all' && prep.appliesTo !== flowDirection) {
-      continue;
-    }
-
-    if (prep.matchType === 'regex') {
-      if (prep.regex && prep.regex.test(descTrimmed)) {
-        return prep.rule;
-      }
-      continue;
-    }
-
-    const terms = prep.terms;
-    if (!terms || terms.length === 0) continue;
-
-    if (prep.matchType === 'startsWith') {
-      for (let i = 0; i < terms.length; i++) {
-        if (descLower.startsWith(terms[i])) return prep.rule;
-      }
-    } else {
-      for (let i = 0; i < terms.length; i++) {
-        if (descLower.includes(terms[i])) return prep.rule;
-      }
+    if (doesPreparedRuleMatch(prep, descTrimmed, descLower, flowDirection)) {
+      return prep.rule;
     }
   }
 

@@ -1,5 +1,6 @@
 import { AccountType, LedgerDocument } from '../types/finance';
 import { createEmptyLedger, isAccountType } from '../utils/defaults';
+import { downloadBlobFile } from '../utils/download';
 
 export const DEFAULT_LEDGER_FILENAME = 'cashflow-ledger.json';
 const COMPACT_THRESHOLD_BYTES = 2 * 1024 * 1024;
@@ -200,15 +201,7 @@ export function triggerDownloadLedgerFile(
       : `${fileName.trim()}.json`
     : DEFAULT_LEDGER_FILENAME;
 
-  const blob = new Blob([content], { type: 'application/json;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = safeName;
-  document.body.appendChild(anchor);
-  anchor.click();
-  document.body.removeChild(anchor);
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  downloadBlobFile(content, safeName, 'application/json;charset=utf-8');
 
   return {
     fileName: safeName,

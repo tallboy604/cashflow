@@ -17,7 +17,13 @@ export type ImportProgressCallback = (progress: ImportProgress) => void;
 export const yieldToMain = (): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, 0));
 
-const SLICE_BUDGET_MS = 14;
+export const SLICE_BUDGET_MS = 14;
+
+export function throwIfAborted(signal?: AbortSignal, message = 'Import cancelled'): void {
+  if (signal?.aborted) {
+    throw new DOMException(message, 'AbortError');
+  }
+}
 
 export interface CsvParseResult {
   format: 'wealthsimple' | 'generic';
@@ -36,57 +42,85 @@ export interface CsvColumnMapping {
   invertSign: boolean;
 }
 
+interface CsvScanState {
+  rows: string[][];
+  currentRow: string[];
+  currentField: string;
+  inQuotes: boolean;
+}
+
+function createCsvScanState(): CsvScanState {
+  return {
+    rows: [],
+    currentRow: [],
+    currentField: '',
+    inQuotes: false,
+  };
+}
+
+function consumeCsvSlice(
+  normalized: string,
+  startIdx: number,
+  endIdx: number,
+  state: CsvScanState
+): number {
+  let i = startIdx;
+  while (i < endIdx) {
+    const char = normalized[i];
+    const next = normalized[i + 1];
+
+    if (state.inQuotes) {
+      if (char === '"' && next === '"') {
+        state.currentField += '"';
+        i += 2;
+        continue;
+      }
+      if (char === '"') {
+        state.inQuotes = false;
+      } else {
+        state.currentField += char;
+      }
+    } else if (char === '"') {
+      state.inQuotes = true;
+    } else if (char === ',') {
+      state.currentRow.push(state.currentField.trim());
+      state.currentField = '';
+    } else if (char === '\r' && next === '\n') {
+      state.currentRow.push(state.currentField.trim());
+      if (state.currentRow.some((cell) => cell !== '')) state.rows.push(state.currentRow);
+      state.currentRow = [];
+      state.currentField = '';
+      i += 2;
+      continue;
+    } else if (char === '\n' || char === '\r') {
+      state.currentRow.push(state.currentField.trim());
+      if (state.currentRow.some((cell) => cell !== '')) state.rows.push(state.currentRow);
+      state.currentRow = [];
+      state.currentField = '';
+    } else {
+      state.currentField += char;
+    }
+    i += 1;
+  }
+  return i;
+}
+
+function finalizeCsvScanState(state: CsvScanState): string[][] {
+  state.currentRow.push(state.currentField.trim());
+  if (state.currentRow.some((cell) => cell !== '')) {
+    state.rows.push(state.currentRow);
+  }
+  return state.rows;
+}
+
 /**
  * RFC-4180 compliant CSV parser handling quoted commas, quotes, and CRLF/LF
  */
 export function parseCsvMatrix(text: string): string[][] {
-  const rows: string[][] = [];
-  let currentRow: string[] = [];
-  let currentField = '';
-  let inQuotes = false;
-
   const normalized = text.replace(/^\uFEFF/, ''); // Strip UTF-8 BOM
-
-  for (let i = 0; i < normalized.length; i += 1) {
-    const char = normalized[i];
-    const next = normalized[i + 1];
-
-    if (inQuotes) {
-      if (char === '"' && next === '"') {
-        currentField += '"';
-        i += 1;
-      } else if (char === '"') {
-        inQuotes = false;
-      } else {
-        currentField += char;
-      }
-    } else if (char === '"') {
-      inQuotes = true;
-    } else if (char === ',') {
-      currentRow.push(currentField.trim());
-      currentField = '';
-    } else if (char === '\r' && next === '\n') {
-      currentRow.push(currentField.trim());
-      if (currentRow.some((cell) => cell !== '')) rows.push(currentRow);
-      currentRow = [];
-      currentField = '';
-      i += 1;
-    } else if (char === '\n' || char === '\r') {
-      currentRow.push(currentField.trim());
-      if (currentRow.some((cell) => cell !== '')) rows.push(currentRow);
-      currentRow = [];
-      currentField = '';
-    } else {
-      currentField += char;
-    }
-  }
-
-  currentRow.push(currentField.trim());
-  if (currentRow.some((cell) => cell !== '')) {
-    rows.push(currentRow);
-  }
-
-  return rows;
+  const state = createCsvScanState();
+  consumeCsvSlice(normalized, 0, normalized.length, state);
+  return finalizeCsvScanState(state);
 }
 
 /**
@@ -97,13 +131,9 @@ export async function parseCsvMatrixAsync(
   onProgress?: ImportProgressCallback,
   signal?: AbortSignal
 ): Promise<string[][]> {
-  const rows: string[][] = [];
-  let currentRow: string[] = [];
-  let currentField = '';
-  let inQuotes = false;
-
   const normalized = text.replace(/^\uFEFF/, '');
   const len = normalized.length;
+  const state = createCsvScanState();
   let sliceStart = performance.now();
 
   onProgress?.({
@@ -113,9 +143,12 @@ export async function parseCsvMatrixAsync(
     percent: 0,
   });
 
-  for (let i = 0; i < len; i += 1) {
-    if ((i & 8191) === 8191) {
-      if (signal?.aborted) throw new DOMException('Import cancelled', 'AbortError');
+  const CHUNK_CHARS = 8192;
+  let i = 0;
+  while (i < len) {
+    i = consumeCsvSlice(normalized, i, Math.min(len, i + CHUNK_CHARS), state);
+    if (i < len) {
+      throwIfAborted(signal);
       if (performance.now() - sliceStart >= SLICE_BUDGET_MS) {
         onProgress?.({
           phase: 'Reading CSV structure…',
@@ -124,50 +157,13 @@ export async function parseCsvMatrixAsync(
           percent: Math.min(45, Math.round((i / len) * 45)),
         });
         await yieldToMain();
-        if (signal?.aborted) throw new DOMException('Import cancelled', 'AbortError');
+        throwIfAborted(signal);
         sliceStart = performance.now();
       }
     }
-
-    const char = normalized[i];
-    const next = normalized[i + 1];
-
-    if (inQuotes) {
-      if (char === '"' && next === '"') {
-        currentField += '"';
-        i += 1;
-      } else if (char === '"') {
-        inQuotes = false;
-      } else {
-        currentField += char;
-      }
-    } else if (char === '"') {
-      inQuotes = true;
-    } else if (char === ',') {
-      currentRow.push(currentField.trim());
-      currentField = '';
-    } else if (char === '\r' && next === '\n') {
-      currentRow.push(currentField.trim());
-      if (currentRow.some((cell) => cell !== '')) rows.push(currentRow);
-      currentRow = [];
-      currentField = '';
-      i += 1;
-    } else if (char === '\n' || char === '\r') {
-      currentRow.push(currentField.trim());
-      if (currentRow.some((cell) => cell !== '')) rows.push(currentRow);
-      currentRow = [];
-      currentField = '';
-    } else {
-      currentField += char;
-    }
   }
 
-  currentRow.push(currentField.trim());
-  if (currentRow.some((cell) => cell !== '')) {
-    rows.push(currentRow);
-  }
-
-  return rows;
+  return finalizeCsvScanState(state);
 }
 
 function analyzeCsvMatrix(matrix: string[][]): CsvParseResult {
@@ -386,7 +382,11 @@ function parseSingleCsvRow(
   };
 }
 
-function getCsvFallbackCategoryIds(categories: Category[]) {
+function prepareCsvBuildContext(
+  existingTransactions: Transaction[],
+  rules: CategorizationRule[],
+  categories: Category[]
+) {
   const cbCat = categories.find(
     (c) =>
       c.id === 'hb_cat_166' ||
@@ -396,6 +396,8 @@ function getCsvFallbackCategoryIds(categories: Category[]) {
   );
   const excCat = categories.find((c) => c.type === 'excluded');
   return {
+    existingHashes: new Set(existingTransactions.map((t) => t.importHash)),
+    preparedRules: prepareRules(rules, categories),
     cashbackCategoryId: cbCat?.id ?? null,
     excludedCategoryId: excCat?.id ?? null,
   };
@@ -409,9 +411,8 @@ export function buildRowsFromCsv(
   rules: CategorizationRule[],
   categories: Category[]
 ): ParsedImportRow[] {
-  const existingHashes = new Set(existingTransactions.map((t) => t.importHash));
-  const preparedRules = prepareRules(rules, categories);
-  const { cashbackCategoryId, excludedCategoryId } = getCsvFallbackCategoryIds(categories);
+  const { existingHashes, preparedRules, cashbackCategoryId, excludedCategoryId } =
+    prepareCsvBuildContext(existingTransactions, rules, categories);
   const rows: ParsedImportRow[] = [];
 
   for (const cols of parseResult.rawRows) {
@@ -441,9 +442,8 @@ export async function buildRowsFromCsvAsync(
   signal?: AbortSignal,
   basePercent = 45
 ): Promise<ParsedImportRow[]> {
-  const existingHashes = new Set(existingTransactions.map((t) => t.importHash));
-  const preparedRules = prepareRules(rules, categories);
-  const { cashbackCategoryId, excludedCategoryId } = getCsvFallbackCategoryIds(categories);
+  const { existingHashes, preparedRules, cashbackCategoryId, excludedCategoryId } =
+    prepareCsvBuildContext(existingTransactions, rules, categories);
 
   const total = parseResult.rawRows.length;
   const rows: ParsedImportRow[] = [];
@@ -458,7 +458,7 @@ export async function buildRowsFromCsvAsync(
 
   for (let i = 0; i < total; i += 1) {
     if ((i & 127) === 127) {
-      if (signal?.aborted) throw new DOMException('Import cancelled', 'AbortError');
+      throwIfAborted(signal);
       if (performance.now() - sliceStart >= SLICE_BUDGET_MS) {
         const ratio = total > 0 ? i / total : 1;
         onProgress?.({
@@ -468,7 +468,7 @@ export async function buildRowsFromCsvAsync(
           percent: Math.min(99, Math.round(basePercent + ratio * (100 - basePercent))),
         });
         await yieldToMain();
-        if (signal?.aborted) throw new DOMException('Import cancelled', 'AbortError');
+        throwIfAborted(signal);
         sliceStart = performance.now();
       }
     }
@@ -560,6 +560,35 @@ function parseSingleQfxBlock(
   };
 }
 
+function prepareQfxParserContext(
+  content: string,
+  accountOverride: string | undefined,
+  existingTransactions: Transaction[],
+  rules: CategorizationRule[],
+  categories: Category[]
+) {
+  const org = extractOfxTag(content, 'ORG');
+  const acctId = extractOfxTag(content, 'ACCTID');
+  const maskedAcct = acctId ? `••${acctId.slice(-4)}` : '';
+  const detectedAccount = [org, maskedAcct].filter(Boolean).join(' ') || 'QFX Account';
+  const accountName = accountOverride?.trim() || detectedAccount;
+
+  const trnMatches = content.match(
+    /<STMTTRN>[\s\S]*?(?:<\/STMTTRN>|(?=<STMTTRN>|<\/BANKTRANLIST>))/gi
+  );
+  if (!trnMatches || trnMatches.length === 0) {
+    throw new Error('No <STMTTRN> transactions found inside this QFX/OFX file.');
+  }
+
+  return {
+    detectedAccount,
+    accountName,
+    trnMatches,
+    existingHashes: new Set(existingTransactions.map((t) => t.importHash)),
+    preparedRules: prepareRules(rules, categories),
+  };
+}
+
 export function parseQfxFile(
   content: string,
   accountOverride: string | undefined,
@@ -567,22 +596,10 @@ export function parseQfxFile(
   rules: CategorizationRule[],
   categories: Category[]
 ): QfxParseResult {
-  const org = extractOfxTag(content, 'ORG');
-  const acctId = extractOfxTag(content, 'ACCTID');
-  const maskedAcct = acctId ? `••${acctId.slice(-4)}` : '';
-  const detectedAccount = [org, maskedAcct].filter(Boolean).join(' ') || 'QFX Account';
-  const accountName = accountOverride?.trim() || detectedAccount;
-
-  const existingHashes = new Set(existingTransactions.map((t) => t.importHash));
-  const preparedRules = prepareRules(rules, categories);
-
-  const trnMatches = content.match(/<STMTTRN>[\s\S]*?(?:<\/STMTTRN>|(?=<STMTTRN>|<\/BANKTRANLIST>))/gi);
-  if (!trnMatches || trnMatches.length === 0) {
-    throw new Error('No <STMTTRN> transactions found inside this QFX/OFX file.');
-  }
+  const { detectedAccount, accountName, trnMatches, existingHashes, preparedRules } =
+    prepareQfxParserContext(content, accountOverride, existingTransactions, rules, categories);
 
   const rows: ParsedImportRow[] = [];
-
   for (const block of trnMatches) {
     const row = parseSingleQfxBlock(block, accountName, existingHashes, preparedRules);
     if (row) rows.push(row);
@@ -603,12 +620,6 @@ export async function parseQfxFileAsync(
   onProgress?: ImportProgressCallback,
   signal?: AbortSignal
 ): Promise<QfxParseResult> {
-  const org = extractOfxTag(content, 'ORG');
-  const acctId = extractOfxTag(content, 'ACCTID');
-  const maskedAcct = acctId ? `••${acctId.slice(-4)}` : '';
-  const detectedAccount = [org, maskedAcct].filter(Boolean).join(' ') || 'QFX Account';
-  const accountName = accountOverride?.trim() || detectedAccount;
-
   onProgress?.({
     phase: 'Scanning QFX / OFX blocks…',
     processed: 0,
@@ -616,13 +627,8 @@ export async function parseQfxFileAsync(
     percent: 5,
   });
 
-  const existingHashes = new Set(existingTransactions.map((t) => t.importHash));
-  const preparedRules = prepareRules(rules, categories);
-
-  const trnMatches = content.match(/<STMTTRN>[\s\S]*?(?:<\/STMTTRN>|(?=<STMTTRN>|<\/BANKTRANLIST>))/gi);
-  if (!trnMatches || trnMatches.length === 0) {
-    throw new Error('No <STMTTRN> transactions found inside this QFX/OFX file.');
-  }
+  const { detectedAccount, accountName, trnMatches, existingHashes, preparedRules } =
+    prepareQfxParserContext(content, accountOverride, existingTransactions, rules, categories);
 
   const total = trnMatches.length;
   const rows: ParsedImportRow[] = [];
@@ -630,7 +636,7 @@ export async function parseQfxFileAsync(
 
   for (let i = 0; i < total; i += 1) {
     if ((i & 127) === 127) {
-      if (signal?.aborted) throw new DOMException('Import cancelled', 'AbortError');
+      throwIfAborted(signal);
       if (performance.now() - sliceStart >= SLICE_BUDGET_MS) {
         onProgress?.({
           phase: 'Parsing & matching QFX transactions…',
@@ -639,7 +645,7 @@ export async function parseQfxFileAsync(
           percent: Math.min(99, Math.round(10 + (i / total) * 90)),
         });
         await yieldToMain();
-        if (signal?.aborted) throw new DOMException('Import cancelled', 'AbortError');
+        throwIfAborted(signal);
         sliceStart = performance.now();
       }
     }

@@ -13,6 +13,8 @@ import { generateId } from './defaults';
 import {
   createImportHash,
   ImportProgressCallback,
+  SLICE_BUDGET_MS,
+  throwIfAborted,
   yieldToMain,
 } from './importers';
 
@@ -30,8 +32,6 @@ interface RawHomeBankAsg {
   name: string;
   category: string;
 }
-
-const SLICE_BUDGET_MS = 14;
 
 function decodeXmlEntities(value: string): string {
   if (!value.includes('&')) return value;
@@ -332,6 +332,34 @@ function prepareXhbMetadata(
   };
 }
 
+function createOpeTagRegex(): RegExp {
+  return /<ope\s+((?:[^>\"']|"[^"]*"|'[^']*')*?)\s*\/?>/g;
+}
+
+function finalizeXhbParsedFile(
+  categories: Category[],
+  rules: CategorizationRule[],
+  accountMap: Map<string, { key: string; name: string; type: string }>,
+  accountUsage: Map<string, number>,
+  rows: ParsedImportRow[]
+): HomeBankParsedFile {
+  rows.sort((a, b) => b.date.localeCompare(a.date));
+
+  const accounts = Array.from(accountMap.values()).map((a) => ({
+    key: a.key,
+    name: a.name,
+    type: a.type,
+    count: accountUsage.get(a.key) || 0,
+  }));
+
+  return {
+    categories,
+    rules,
+    accounts,
+    rows,
+  };
+}
+
 /**
  * Synchronous HomeBank parser (uses precompiled rules)
  */
@@ -356,8 +384,7 @@ export function parseHomeBankXhbFile(
   const accountUsage = new Map<string, number>();
   const rows: ParsedImportRow[] = [];
 
-  const opeTagRe = /<ope\s+((?:[^>\"']|"[^"]*"|'[^']*')*?)\s*\/?>/g;
-  for (const match of xmlText.matchAll(opeTagRe)) {
+  for (const match of xmlText.matchAll(createOpeTagRegex())) {
     const ope = parseAttributesFromString(match[1]);
     const row = buildRowFromOpe(
       ope,
@@ -376,21 +403,7 @@ export function parseHomeBankXhbFile(
     throw new Error('The selected file does not appear to be a valid HomeBank (.xhb) file.');
   }
 
-  rows.sort((a, b) => b.date.localeCompare(a.date));
-
-  const accountsSummary = Array.from(accountMap.values()).map((a) => ({
-    key: a.key,
-    name: a.name,
-    type: a.type,
-    count: accountUsage.get(a.key) || 0,
-  }));
-
-  return {
-    categories,
-    rules,
-    accounts: accountsSummary,
-    rows,
-  };
+  return finalizeXhbParsedFile(categories, rules, accountMap, accountUsage, rows);
 }
 
 /**
@@ -414,7 +427,7 @@ export async function parseHomeBankXhbFileAsync(
   });
 
   await yieldToMain();
-  if (signal?.aborted) throw new DOMException('Import cancelled', 'AbortError');
+  throwIfAborted(signal);
 
   const {
     categories,
@@ -429,9 +442,7 @@ export async function parseHomeBankXhbFileAsync(
   const accountUsage = new Map<string, number>();
   const rows: ParsedImportRow[] = [];
 
-  // Estimate operation count quickly by scanning first <ope occurrences or using byte progress
   const xmlLen = Math.max(1, xmlText.length);
-  const opeTagRe = /<ope\s+((?:[^>\"']|"[^"]*"|'[^']*')*?)\s*\/?>/g;
   let sliceStart = performance.now();
   let count = 0;
 
@@ -442,7 +453,7 @@ export async function parseHomeBankXhbFileAsync(
     percent: 10,
   });
 
-  for (const match of xmlText.matchAll(opeTagRe)) {
+  for (const match of xmlText.matchAll(createOpeTagRegex())) {
     const ope = parseAttributesFromString(match[1]);
     const row = buildRowFromOpe(
       ope,
@@ -458,7 +469,7 @@ export async function parseHomeBankXhbFileAsync(
     count += 1;
 
     if ((count & 127) === 127) {
-      if (signal?.aborted) throw new DOMException('Import cancelled', 'AbortError');
+      throwIfAborted(signal);
       if (performance.now() - sliceStart >= SLICE_BUDGET_MS) {
         const byteRatio = (match.index ?? 0) / xmlLen;
         const pct = Math.min(92, Math.max(12, Math.round(10 + byteRatio * 82)));
@@ -469,7 +480,7 @@ export async function parseHomeBankXhbFileAsync(
           percent: pct,
         });
         await yieldToMain();
-        if (signal?.aborted) throw new DOMException('Import cancelled', 'AbortError');
+        throwIfAborted(signal);
         sliceStart = performance.now();
       }
     }
@@ -486,16 +497,9 @@ export async function parseHomeBankXhbFileAsync(
     percent: 95,
   });
   await yieldToMain();
-  if (signal?.aborted) throw new DOMException('Import cancelled', 'AbortError');
+  throwIfAborted(signal);
 
-  rows.sort((a, b) => b.date.localeCompare(a.date));
-
-  const accountsSummary = Array.from(accountMap.values()).map((a) => ({
-    key: a.key,
-    name: a.name,
-    type: a.type,
-    count: accountUsage.get(a.key) || 0,
-  }));
+  const result = finalizeXhbParsedFile(categories, rules, accountMap, accountUsage, rows);
 
   onProgress?.({
     phase: 'Ready to review',
@@ -504,12 +508,7 @@ export async function parseHomeBankXhbFileAsync(
     percent: 100,
   });
 
-  return {
-    categories,
-    rules,
-    accounts: accountsSummary,
-    rows,
-  };
+  return result;
 }
 
 /**
@@ -569,7 +568,7 @@ export async function reapplyXhbCategorizationAsync(
     };
 
     if ((i & 127) === 127) {
-      if (signal?.aborted) throw new DOMException('Operation cancelled', 'AbortError');
+      throwIfAborted(signal, 'Operation cancelled');
       if (performance.now() - sliceStart >= SLICE_BUDGET_MS) {
         onProgress?.({
           phase: preserveExistingCategories
@@ -580,7 +579,7 @@ export async function reapplyXhbCategorizationAsync(
           percent: Math.min(98, Math.round(((i + 1) / Math.max(1, total)) * 98)),
         });
         await yieldToMain();
-        if (signal?.aborted) throw new DOMException('Operation cancelled', 'AbortError');
+        throwIfAborted(signal, 'Operation cancelled');
         sliceStart = performance.now();
       }
     }

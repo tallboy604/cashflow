@@ -7,6 +7,7 @@ import {
   SlidersHorizontal,
 } from 'lucide-react';
 import { MatrixRow } from '../utils/cashflowMatrix';
+import { formatCompactAxis, niceCeiling } from '../utils/chartHelpers';
 import { formatCurrency, FULL_MONTH_NAMES } from '../utils/defaults';
 import { filterButtonClass } from './CategoryFilterTree';
 
@@ -56,36 +57,6 @@ const INCOME_COLORS = [
   '#0ea5e9', // sky-500
 ];
 
-function formatCompactAxis(val: number, currency: string): string {
-  const abs = Math.abs(val);
-  if (abs >= 1000) {
-    const k = val / 1000;
-    const formatted = Math.abs(k) >= 10 ? k.toFixed(0) : k.toFixed(1).replace(/\.0$/, '');
-    const symbol = currency === 'EUR' ? '€' : currency === 'GBP' ? '£' : '$';
-    return `${symbol}${formatted}k`;
-  }
-  return formatCurrency(val, currency, { wholeDollars: true });
-}
-
-function niceCeiling(rawMax: number): number {
-  if (rawMax <= 0) return 100;
-  const magnitude = Math.pow(10, Math.floor(Math.log10(rawMax)));
-  const normalized = rawMax / magnitude;
-  let step: number;
-  if (normalized <= 1) step = 1;
-  else if (normalized <= 1.2) step = 1.2;
-  else if (normalized <= 1.5) step = 1.5;
-  else if (normalized <= 2) step = 2;
-  else if (normalized <= 2.5) step = 2.5;
-  else if (normalized <= 3) step = 3;
-  else if (normalized <= 4) step = 4;
-  else if (normalized <= 5) step = 5;
-  else if (normalized <= 6) step = 6;
-  else if (normalized <= 8) step = 8;
-  else step = 10;
-  return step * magnitude;
-}
-
 function hasRowActivity(row: MatrixRow): boolean {
   return (
     Math.abs(row.yearTotal) > 0.004 ||
@@ -103,6 +74,42 @@ interface CategorySeriesItem {
 interface ParentGroup {
   parent: CategorySeriesItem;
   children: CategorySeriesItem[];
+}
+
+interface FilterCategoryButtonProps {
+  item: CategorySeriesItem;
+  compact: boolean;
+  isSelected: boolean;
+  currency: string;
+  formatAmount: (val: number) => string;
+  onToggle: (catId: string) => void;
+}
+
+function FilterCategoryButton({
+  item,
+  compact,
+  isSelected,
+  currency,
+  formatAmount,
+  onToggle,
+}: FilterCategoryButtonProps) {
+  return (
+    <button
+      type="button"
+      onClick={() => onToggle(item.row.id)}
+      title={`${item.displayLabel}: ${formatAmount(item.row.yearTotal)} (${isSelected ? 'Selected' : 'Unselected'})`}
+      className={`${filterButtonClass(isSelected ? 'selected' : 'unselected', compact)} inline-flex items-center gap-1.5 text-left`}
+    >
+      <span
+        className={`w-2 h-2 rounded-xs shrink-0 ${isSelected ? '' : 'opacity-45'}`}
+        style={{ backgroundColor: item.color }}
+      />
+      <span className="truncate max-w-[180px]">{item.row.name}</span>
+      <span className="text-[10px] font-mono tabular-nums opacity-70 shrink-0">
+        {formatCompactAxis(item.row.yearTotal, currency)}
+      </span>
+    </button>
+  );
 }
 
 export function TopCategoryMonthlyBarChart({
@@ -376,27 +383,7 @@ export function TopCategoryMonthlyBarChart({
     return parts.join(' · ');
   })();
 
-  const renderFilterButton = (item: CategorySeriesItem, compact: boolean) => {
-    const isSelected = effectiveSelectedIds.has(item.row.id);
-    return (
-      <button
-        key={item.row.id}
-        type="button"
-        onClick={() => toggleCategory(item.row.id)}
-        title={`${item.displayLabel}: ${fmt(item.row.yearTotal)} (${isSelected ? 'Selected' : 'Unselected'})`}
-        className={`${filterButtonClass(isSelected ? 'selected' : 'unselected', compact)} inline-flex items-center gap-1.5 text-left`}
-      >
-        <span
-          className={`w-2 h-2 rounded-xs shrink-0 ${isSelected ? '' : 'opacity-45'}`}
-          style={{ backgroundColor: item.color }}
-        />
-        <span className="truncate max-w-[180px]">{item.row.name}</span>
-        <span className="text-[10px] font-mono tabular-nums opacity-70 shrink-0">
-          {formatCompactAxis(item.row.yearTotal, currency)}
-        </span>
-      </button>
-    );
-  };
+
 
   return (
     <div className="bg-white dark:bg-[#161D22] border border-slate-200 dark:border-slate-800 rounded-xl p-3.5 sm:p-4 space-y-3">
@@ -531,10 +518,29 @@ export function TopCategoryMonthlyBarChart({
                 <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 items-start">
                   {parentGroups.map(({ parent, children }) => (
                     <div key={parent.row.id} className="space-y-1.5">
-                      <div>{renderFilterButton(parent, false)}</div>
+                      <div>
+                        <FilterCategoryButton
+                          item={parent}
+                          compact={false}
+                          isSelected={effectiveSelectedIds.has(parent.row.id)}
+                          currency={currency}
+                          formatAmount={fmt}
+                          onToggle={toggleCategory}
+                        />
+                      </div>
                       {children.length > 0 && (
                         <div className="ml-2.5 pl-2.5 border-l border-slate-200 dark:border-slate-700/80 flex flex-wrap gap-1.5">
-                          {children.map((ch) => renderFilterButton(ch, true))}
+                          {children.map((ch) => (
+                            <FilterCategoryButton
+                              key={ch.row.id}
+                              item={ch}
+                              compact={true}
+                              isSelected={effectiveSelectedIds.has(ch.row.id)}
+                              currency={currency}
+                              formatAmount={fmt}
+                              onToggle={toggleCategory}
+                            />
+                          ))}
                         </div>
                       )}
                     </div>
@@ -547,7 +553,17 @@ export function TopCategoryMonthlyBarChart({
                       Other subcategories
                     </div>
                     <div className="flex flex-wrap gap-1.5">
-                      {orphanChildren.map((ch) => renderFilterButton(ch, true))}
+                      {orphanChildren.map((ch) => (
+                        <FilterCategoryButton
+                          key={ch.row.id}
+                          item={ch}
+                          compact={true}
+                          isSelected={effectiveSelectedIds.has(ch.row.id)}
+                          currency={currency}
+                          formatAmount={fmt}
+                          onToggle={toggleCategory}
+                        />
+                      ))}
                     </div>
                   </div>
                 )}

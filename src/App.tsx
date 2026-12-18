@@ -1,17 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  BarChart3,
-  Database,
-  FolderOpen,
-  ListFilter,
-  Moon,
-  Save,
-  Settings,
-  Sun,
-  Undo2,
-  Upload,
-} from 'lucide-react';
+import { useCallback, useMemo, useState } from 'react';
+import { Undo2 } from 'lucide-react';
 import { AnnualReportView, ReportSubTab } from './components/AnnualReportView';
+import { AppSidebar, MobileBottomNav, MobileTopBar, NavTab } from './components/AppNavigation';
 import { AutoCategorizeConfirmModal } from './components/AutoCategorizeConfirmModal';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { DrillDownSheet } from './components/DrillDownSheet';
@@ -21,63 +11,34 @@ import { StorageModal } from './components/StorageModal';
 import { TransactionEditorModal } from './components/TransactionEditorModal';
 import { TransactionsView } from './components/TransactionsView';
 import { WelcomeView } from './components/WelcomeView';
-import {
-  clearBrowserLedger,
-  loadBrowserLedger,
-  loadStoredTheme,
-  saveBrowserLedger,
-  saveStoredTheme,
-} from './services/browserStorage';
-import {
-  canUseNativeOpenPicker,
-  DEFAULT_LEDGER_FILENAME,
-  LoadedLocalFileResult,
-  LocalFileHandle,
-  openLedgerWithNativePicker,
-  parseLedgerFromFile,
-  saveLedgerToLocalFile,
-} from './services/localFile';
+import { useLedgerPersistence } from './hooks/useLedgerPersistence';
+import { useToast } from './hooks/useToast';
 import {
   AccountType,
   CategorizationRule,
   Category,
   DrillDownContext,
-  LedgerDocument,
   ParsedImportRow,
   Transaction,
 } from './types/finance';
 import { applyRulesToTransactions } from './utils/categorizer';
 import {
-  createEmptyLedger,
   DEFAULT_CATEGORIES,
   DEFAULT_RULES,
   generateId,
   getAccountTypeLabel,
 } from './utils/defaults';
+import { filterDrillDownTransactions } from './utils/drillDown';
 import { parseHomeBankXhbCategoriesAndRules } from './utils/homebank';
 import {
   createImportHash,
   ImportProgressCallback,
+  SLICE_BUDGET_MS,
   yieldToMain,
 } from './utils/importers';
 
-type NavTab = 'report' | 'transactions' | 'settings';
-
-const MAX_UNDO_HISTORY = 25;
-
-interface UndoEntry {
-  snapshot: LedgerDocument;
-  label: string;
-}
-
 export default function App() {
-  // Browser Storage & Welcome State
-  const [isHydratingStorage, setIsHydratingStorage] = useState(true);
-  const [showWelcome, setShowWelcome] = useState(true);
-  const [welcomeNotice, setWelcomeNotice] = useState<string | null>(null);
-
-  // Theme
-  const [isDark, setIsDark] = useState<boolean>(() => loadStoredTheme());
+  const { toastState, showToast } = useToast();
 
   // Navigation & Modals
   const [activeTab, setActiveTab] = useState<NavTab>('report');
@@ -92,39 +53,8 @@ export default function App() {
   const [drillDown, setDrillDown] = useState<DrillDownContext | null>(null);
   const [autoCatPreviewOpen, setAutoCatPreviewOpen] = useState(false);
 
-  // Ledger, Browser Storage & Local File State
-  const [ledger, setLedger] = useState<LedgerDocument>(() => createEmptyLedger('CAD'));
-  const ledgerRef = useRef<LedgerDocument>(ledger);
-  ledgerRef.current = ledger;
-  const savedLocalLedgerRef = useRef<LedgerDocument | null>(null);
-  const localFileInputRef = useRef<HTMLInputElement | null>(null);
-  const [undoStack, setUndoStack] = useState<UndoEntry[]>([]);
-  const undoStackRef = useRef<UndoEntry[]>([]);
-  undoStackRef.current = undoStack;
-  const [localFileHandle, setLocalFileHandle] = useState<LocalFileHandle | null>(null);
-  const [localFileName, setLocalFileName] = useState<string | null>(null);
-  const [localFileSavedAt, setLocalFileSavedAt] = useState<string | null>(null);
-  const [hasUnsavedFileChanges, setHasUnsavedFileChanges] = useState(false);
-  const [browserSavedAt, setBrowserSavedAt] = useState<string | null>(null);
-  const [isFileBusy, setIsFileBusy] = useState(false);
-  const [storageError, setStorageError] = useState<string | null>(null);
-  const [toastState, setToastState] = useState<{ message: string; canUndo?: boolean } | null>(null);
-  const toastTimerRef = useRef<number | null>(null);
-
-  const localFileNameRef = useRef<string | null>(localFileName);
-  localFileNameRef.current = localFileName;
-  const localFileSavedAtRef = useRef<string | null>(localFileSavedAt);
-  localFileSavedAtRef.current = localFileSavedAt;
-  const hasUnsavedFileChangesRef = useRef<boolean>(hasUnsavedFileChanges);
-  hasUnsavedFileChangesRef.current = hasUnsavedFileChanges;
-  const showWelcomeRef = useRef<boolean>(showWelcome);
-  showWelcomeRef.current = showWelcome;
-  const autoSaveTimerRef = useRef<number | null>(null);
-  const hasPendingAutoSaveRef = useRef(false);
-
   // Confirmation Dialog State
   const [confirmClearStorageOpen, setConfirmClearStorageOpen] = useState(false);
-  const [isClearingStorage, setIsClearingStorage] = useState(false);
   const [pendingBulkDeleteIds, setPendingBulkDeleteIds] = useState<string[] | null>(null);
   const [pendingConfigUpdate, setPendingConfigUpdate] = useState<{
     sourceLabel: string;
@@ -132,404 +62,53 @@ export default function App() {
     rules: CategorizationRule[];
   } | null>(null);
 
-  useEffect(() => {
-    document.documentElement.classList.toggle('dark', isDark);
-  }, [isDark]);
-
-  const handleToggleDark = useCallback(() => {
-    setIsDark((prev) => {
-      const next = !prev;
-      saveStoredTheme(next);
-      return next;
-    });
+  const handleAfterClearStorage = useCallback(() => {
+    setDrillDown(null);
+    setActiveTab('report');
+    setStorageModalOpen(false);
+    setConfirmClearStorageOpen(false);
   }, []);
 
-  const showToast = useCallback((message: string, canUndo = false) => {
-    if (toastTimerRef.current !== null) {
-      window.clearTimeout(toastTimerRef.current);
-    }
-    setToastState({ message, canUndo });
-    toastTimerRef.current = window.setTimeout(() => {
-      setToastState(null);
-      toastTimerRef.current = null;
-    }, canUndo ? 4500 : 3200);
-  }, []);
-
-  // Hydrate ledger from browser storage on startup so refresh/restart resumes seamlessly
-  useEffect(() => {
-    let cancelled = false;
-    loadBrowserLedger()
-      .then((stored) => {
-        if (cancelled) return;
-        if (stored) {
-          ledgerRef.current = stored.ledger;
-          savedLocalLedgerRef.current = stored.hasUnsavedFileChanges ? null : stored.ledger;
-          localFileNameRef.current = stored.localFileName;
-          localFileSavedAtRef.current = stored.localFileSavedAt;
-          hasUnsavedFileChangesRef.current = stored.hasUnsavedFileChanges;
-          showWelcomeRef.current = false;
-
-          setLedger(stored.ledger);
-          setLocalFileName(stored.localFileName);
-          setLocalFileSavedAt(stored.localFileSavedAt);
-          setHasUnsavedFileChanges(stored.hasUnsavedFileChanges);
-          setBrowserSavedAt(stored.browserSavedAt);
-          setShowWelcome(false);
-        } else {
-          setShowWelcome(true);
-        }
-      })
-      .catch((err) => {
-        if (cancelled) return;
-        setWelcomeNotice(
-          err instanceof Error ? err.message : 'Unable to read saved browser storage.'
-        );
-        setShowWelcome(true);
-      })
-      .finally(() => {
-        if (!cancelled) {
-          setIsHydratingStorage(false);
-        }
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  const persistNowToBrowser = useCallback(async () => {
-    if (autoSaveTimerRef.current !== null) {
-      window.clearTimeout(autoSaveTimerRef.current);
-      autoSaveTimerRef.current = null;
-    }
-    hasPendingAutoSaveRef.current = false;
-    try {
-      const saved = await saveBrowserLedger({
-        ledger: ledgerRef.current,
-        localFileName: localFileNameRef.current,
-        localFileSavedAt: localFileSavedAtRef.current,
-        hasUnsavedFileChanges: hasUnsavedFileChangesRef.current,
-      });
-      setBrowserSavedAt(saved.browserSavedAt);
-    } catch (err) {
-      setStorageError(
-        err instanceof Error ? err.message : 'Unable to save ledger to browser storage.'
-      );
-    }
-  }, []);
-
-  // Automatically save changes to browser storage after short debounce
-  useEffect(() => {
-    if (isHydratingStorage || showWelcome) return;
-    hasPendingAutoSaveRef.current = true;
-    if (autoSaveTimerRef.current !== null) {
-      window.clearTimeout(autoSaveTimerRef.current);
-    }
-    autoSaveTimerRef.current = window.setTimeout(() => {
-      autoSaveTimerRef.current = null;
-      void persistNowToBrowser();
-    }, 120);
-
-    return () => {
-      if (autoSaveTimerRef.current !== null) {
-        window.clearTimeout(autoSaveTimerRef.current);
-        autoSaveTimerRef.current = null;
-      }
-    };
-  }, [
+  const {
+    isHydratingStorage,
+    showWelcome,
+    welcomeNotice,
+    isDark,
+    handleToggleDark,
     ledger,
+    undoStack,
+    localFileInputRef,
+    localFileHandle,
     localFileName,
     localFileSavedAt,
     hasUnsavedFileChanges,
-    isHydratingStorage,
-    showWelcome,
-    persistNowToBrowser,
-  ]);
+    browserSavedAt,
+    isFileBusy,
+    storageError,
+    clearStorageError,
+    isClearingStorage,
+    handleGetStarted,
+    clearBrowserStorage,
+    requestLoadFromFile,
+    handleLocalFileInputChange,
+    handleSaveToLocalFile,
+    updateLedger,
+    handleUndo,
+  } = useLedgerPersistence({
+    showToast,
+    onAfterClearStorage: handleAfterClearStorage,
+  });
 
-  // Flush pending browser storage writes if tab is hidden or page is refreshed/closed
-  useEffect(() => {
-    const flushIfPending = () => {
-      if (!showWelcomeRef.current && hasPendingAutoSaveRef.current) {
-        void persistNowToBrowser();
-      }
-    };
-    const onVisibilityChange = () => {
-      if (document.visibilityState === 'hidden') {
-        flushIfPending();
-      }
-    };
-    window.addEventListener('pagehide', flushIfPending);
-    document.addEventListener('visibilitychange', onVisibilityChange);
-    return () => {
-      window.removeEventListener('pagehide', flushIfPending);
-      document.removeEventListener('visibilitychange', onVisibilityChange);
-    };
-  }, [persistNowToBrowser]);
+  const closeStorageModal = useCallback(() => {
+    setStorageModalOpen(false);
+  }, []);
 
-  const handleGetStarted = useCallback(() => {
-    setWelcomeNotice(null);
-    setShowWelcome(false);
-    showWelcomeRef.current = false;
-    void persistNowToBrowser();
-  }, [persistNowToBrowser]);
-
-  const handleConfirmClearBrowserStorage = useCallback(async () => {
-    if (autoSaveTimerRef.current !== null) {
-      window.clearTimeout(autoSaveTimerRef.current);
-      autoSaveTimerRef.current = null;
-    }
-    hasPendingAutoSaveRef.current = false;
-    setIsClearingStorage(true);
-    try {
-      await clearBrowserLedger();
-      const empty = createEmptyLedger('CAD');
-      ledgerRef.current = empty;
-      savedLocalLedgerRef.current = null;
-      undoStackRef.current = [];
-      localFileNameRef.current = null;
-      localFileSavedAtRef.current = null;
-      hasUnsavedFileChangesRef.current = false;
-      showWelcomeRef.current = true;
-
-      setLedger(empty);
-      setUndoStack([]);
-      setLocalFileHandle(null);
-      setLocalFileName(null);
-      setLocalFileSavedAt(null);
-      setHasUnsavedFileChanges(false);
-      setBrowserSavedAt(null);
-      setStorageError(null);
-      setWelcomeNotice(null);
-      setDrillDown(null);
-      setActiveTab('report');
-      setIsDark(false);
-      setStorageModalOpen(false);
+  const handleConfirmClearBrowserStorage = async () => {
+    const cleared = await clearBrowserStorage();
+    if (!cleared) {
       setConfirmClearStorageOpen(false);
-      setShowWelcome(true);
-      showToast('Browser storage cleared');
-    } catch (err) {
-      setStorageError(
-        err instanceof Error ? err.message : 'Unable to clear browser storage.'
-      );
-      setConfirmClearStorageOpen(false);
-    } finally {
-      setIsClearingStorage(false);
     }
-  }, [showToast]);
-
-  const applyLoadedLocalFile = useCallback(
-    (result: LoadedLocalFileResult) => {
-      const wasInWelcome = showWelcomeRef.current;
-      if (!wasInWelcome) {
-        const prev = ledgerRef.current;
-        const nextStack = [
-          ...undoStackRef.current.slice(-(MAX_UNDO_HISTORY - 1)),
-          { snapshot: prev, label: `Load ${result.fileName}` },
-        ];
-        undoStackRef.current = nextStack;
-        setUndoStack(nextStack);
-      } else {
-        undoStackRef.current = [];
-        setUndoStack([]);
-      }
-
-      ledgerRef.current = result.ledger;
-      savedLocalLedgerRef.current = result.ledger;
-      localFileNameRef.current = result.fileName;
-      localFileSavedAtRef.current = null;
-      hasUnsavedFileChangesRef.current = false;
-      showWelcomeRef.current = false;
-
-      setLedger(result.ledger);
-      setLocalFileHandle(result.fileHandle);
-      setLocalFileName(result.fileName);
-      setLocalFileSavedAt(null);
-      setHasUnsavedFileChanges(false);
-
-      setWelcomeNotice(null);
-      setStorageError(null);
-      setStorageModalOpen(false);
-      setShowWelcome(false);
-      void persistNowToBrowser();
-
-      showToast(
-        `Loaded ${result.fileName} (${result.ledger.transactions.length.toLocaleString()} tx)`,
-        !wasInWelcome
-      );
-    },
-    [persistNowToBrowser, showToast]
-  );
-
-  const handleRequestLoadFromFile = useCallback(async () => {
-    if (canUseNativeOpenPicker()) {
-      setIsFileBusy(true);
-      setWelcomeNotice(null);
-      setStorageError(null);
-      try {
-        const result = await openLedgerWithNativePicker();
-        if (result) {
-          applyLoadedLocalFile(result);
-        }
-      } catch (err) {
-        if (err instanceof DOMException && err.name === 'AbortError') {
-          return;
-        }
-        if (
-          err instanceof DOMException &&
-          (err.name === 'SecurityError' || err.name === 'NotAllowedError')
-        ) {
-          localFileInputRef.current?.click();
-          return;
-        }
-        const msg = err instanceof Error ? err.message : 'Unable to load the selected file.';
-        if (showWelcomeRef.current) setWelcomeNotice(msg);
-        else {
-          setStorageError(msg);
-          showToast(msg);
-        }
-      } finally {
-        setIsFileBusy(false);
-      }
-      return;
-    }
-
-    localFileInputRef.current?.click();
-  }, [applyLoadedLocalFile, showToast]);
-
-  const handleLocalFileInputChange = useCallback(
-    async (e: React.ChangeEvent<HTMLInputElement>) => {
-      const file = e.target.files?.[0];
-      e.target.value = '';
-      if (!file) return;
-
-      setIsFileBusy(true);
-      setWelcomeNotice(null);
-      setStorageError(null);
-      try {
-        const parsed = await parseLedgerFromFile(file);
-        applyLoadedLocalFile({
-          ledger: parsed,
-          fileName: file.name,
-          fileHandle: null,
-        });
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : 'Unable to read the selected file.';
-        if (showWelcomeRef.current) setWelcomeNotice(msg);
-        else {
-          setStorageError(msg);
-          showToast(msg);
-        }
-      } finally {
-        setIsFileBusy(false);
-      }
-    },
-    [applyLoadedLocalFile, showToast]
-  );
-
-  const handleSaveToLocalFile = useCallback(
-    async (customFileName?: string, forceSaveAs = false) => {
-      setIsFileBusy(true);
-      setStorageError(null);
-      try {
-        const snapshotToSave = ledgerRef.current;
-        const suggested = customFileName || localFileName || DEFAULT_LEDGER_FILENAME;
-        const result = await saveLedgerToLocalFile(snapshotToSave, {
-          fileHandle: localFileHandle,
-          suggestedName: suggested,
-          forceSaveAs,
-        });
-        if (!result) return;
-
-        localFileNameRef.current = result.fileName;
-        localFileSavedAtRef.current = result.savedAt;
-        hasUnsavedFileChangesRef.current = false;
-        savedLocalLedgerRef.current = snapshotToSave;
-
-        setLocalFileHandle(result.fileHandle);
-        setLocalFileName(result.fileName);
-        setLocalFileSavedAt(result.savedAt);
-        setHasUnsavedFileChanges(false);
-        void persistNowToBrowser();
-
-        showToast(
-          result.method === 'handle'
-            ? `Saved changes to ${result.fileName}`
-            : `Saved ${result.fileName}`
-        );
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : 'Failed to save ledger to file.';
-        setStorageError(msg);
-        showToast(msg);
-      } finally {
-        setIsFileBusy(false);
-      }
-    },
-    [localFileHandle, localFileName, persistNowToBrowser, showToast]
-  );
-
-  // Ledger mutation helper (records undo snapshot)
-  const updateLedger = useCallback(
-    (updater: (prev: LedgerDocument) => LedgerDocument, label = 'Edit ledger') => {
-      const prev = ledgerRef.current;
-      const nextBody = updater(prev);
-      if (nextBody === prev) return;
-      const next: LedgerDocument = {
-        ...nextBody,
-        updatedAt: new Date().toISOString(),
-      };
-      const nextStack = [
-        ...undoStackRef.current.slice(-(MAX_UNDO_HISTORY - 1)),
-        { snapshot: prev, label },
-      ];
-      ledgerRef.current = next;
-      undoStackRef.current = nextStack;
-      hasUnsavedFileChangesRef.current = true;
-      setLedger(next);
-      setUndoStack(nextStack);
-      setHasUnsavedFileChanges(true);
-    },
-    []
-  );
-
-  const handleUndo = useCallback(() => {
-    const stack = undoStackRef.current;
-    if (stack.length === 0) return;
-    const entry = stack[stack.length - 1];
-    const nextStack = stack.slice(0, -1);
-    undoStackRef.current = nextStack;
-    ledgerRef.current = entry.snapshot;
-    const unsaved = entry.snapshot !== savedLocalLedgerRef.current;
-    hasUnsavedFileChangesRef.current = unsaved;
-    setUndoStack(nextStack);
-    setLedger(entry.snapshot);
-    setHasUnsavedFileChanges(unsaved);
-    showToast(`Undid: ${entry.label}`);
-  }, [showToast]);
-
-  // Global Ctrl+Z / Cmd+Z shortcut (ignored inside text inputs/selects)
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey) return;
-      if (e.key.toLowerCase() !== 'z') return;
-
-      const active = document.activeElement as HTMLElement | null;
-      if (active) {
-        const tag = active.tagName;
-        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || active.isContentEditable) {
-          return;
-        }
-      }
-
-      if (showWelcome || isHydratingStorage || undoStackRef.current.length === 0) {
-        return;
-      }
-
-      e.preventDefault();
-      handleUndo();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [showWelcome, isHydratingStorage, handleUndo]);
+  };
 
   // Import handler (chunked to keep UI responsive for 14k+ rows)
   const handleImportRows = async (
@@ -564,7 +143,7 @@ export default function App() {
         autoMatchedRuleId: r.matchedRuleId,
       };
 
-      if ((i & 255) === 255 && performance.now() - sliceStart >= 14) {
+      if ((i & 255) === 255 && performance.now() - sliceStart >= SLICE_BUDGET_MS) {
         onProgress?.({
           phase: `Adding ${total.toLocaleString()} transactions to ledger…`,
           processed: i + 1,
@@ -589,17 +168,13 @@ export default function App() {
         const mergedCategories = xhbConfig?.categories?.length
           ? xhbConfig.categories
           : prev.categories;
-        const mergedRules = xhbConfig?.rules?.length
-          ? xhbConfig.rules
-          : prev.rules;
+        const mergedRules = xhbConfig?.rules?.length ? xhbConfig.rules : prev.rules;
         return {
           ...prev,
           categories: mergedCategories,
           rules: mergedRules,
           transactions:
-            prev.transactions.length === 0
-              ? newTxs
-              : newTxs.concat(prev.transactions),
+            prev.transactions.length === 0 ? newTxs : newTxs.concat(prev.transactions),
         };
       },
       `Import ${newTxs.length.toLocaleString()} transaction${newTxs.length === 1 ? '' : 's'}`
@@ -613,10 +188,7 @@ export default function App() {
     });
 
     const extraMsg = xhbConfig?.categories?.length ? ' and synchronized categories' : '';
-    showToast(
-      `Imported ${newTxs.length.toLocaleString()} transaction(s)${extraMsg}`,
-      true
-    );
+    showToast(`Imported ${newTxs.length.toLocaleString()} transaction(s)${extraMsg}`, true);
     setActiveTab('transactions');
   };
 
@@ -902,9 +474,7 @@ export default function App() {
       );
       return {
         ...prev,
-        categories: prev.categories.filter(
-          (c) => c.id !== categoryId && !childIds.has(c.id)
-        ),
+        categories: prev.categories.filter((c) => c.id !== categoryId && !childIds.has(c.id)),
         transactions: prev.transactions.map((tx) =>
           tx.categoryId === categoryId || (tx.categoryId && childIds.has(tx.categoryId))
             ? { ...tx, categoryId: reassignToId }
@@ -928,9 +498,7 @@ export default function App() {
         rules: parsed.rules,
       });
     } catch (err) {
-      showToast(
-        err instanceof Error ? err.message : 'Unable to parse HomeBank .xhb file.'
-      );
+      showToast(err instanceof Error ? err.message : 'Unable to parse HomeBank .xhb file.');
     }
   };
 
@@ -993,9 +561,7 @@ export default function App() {
           }
           return tx;
         });
-        const nextClosed = (prev.closedAccounts ?? []).map((a) =>
-          a === oldName ? trimmed : a
-        );
+        const nextClosed = (prev.closedAccounts ?? []).map((a) => (a === oldName ? trimmed : a));
         const dedupedClosed = Array.from(new Set(nextClosed));
         const nextTypes: Record<string, AccountType> = { ...(prev.accountTypes ?? {}) };
         if (nextTypes[oldName]) {
@@ -1038,13 +604,12 @@ export default function App() {
     return Array.from(set).sort((a, b) => a.localeCompare(b));
   }, [ledger.transactions]);
 
-  const closedAccountsList = useMemo(() => {
-    return ledger.closedAccounts ?? [];
-  }, [ledger.closedAccounts]);
+  const closedAccountsList = useMemo(() => ledger.closedAccounts ?? [], [ledger.closedAccounts]);
 
-  const accountTypesMap = useMemo<Record<string, AccountType>>(() => {
-    return ledger.accountTypes ?? {};
-  }, [ledger.accountTypes]);
+  const accountTypesMap = useMemo<Record<string, AccountType>>(
+    () => ledger.accountTypes ?? {},
+    [ledger.accountTypes]
+  );
 
   const handleSetAccountType = (account: string, type: AccountType | null) => {
     const label = getAccountTypeLabel(type);
@@ -1067,9 +632,7 @@ export default function App() {
     );
 
     showToast(
-      label
-        ? `Set "${account}" as ${label}`
-        : `Cleared type for "${account}"`,
+      label ? `Set "${account}" as ${label}` : `Cleared type for "${account}"`,
       true
     );
   };
@@ -1099,7 +662,6 @@ export default function App() {
     [ledger.transactions]
   );
 
-  // Index transactions by year once so the report view and drill-down only touch 1 year at a time
   const { availableYears, transactionsByYear } = useMemo(() => {
     const byYear = new Map<number, Transaction[]>();
     for (let i = 0; i < ledger.transactions.length; i += 1) {
@@ -1120,122 +682,25 @@ export default function App() {
     return { availableYears: years, transactionsByYear: byYear };
   }, [ledger.transactions]);
 
-  const activeReportYear = availableYears.includes(reportYear)
-    ? reportYear
-    : availableYears[0];
+  const activeReportYear = availableYears.includes(reportYear) ? reportYear : availableYears[0];
 
   const activeYearTransactions = useMemo(
     () => transactionsByYear.get(activeReportYear) ?? [],
     [transactionsByYear, activeReportYear]
   );
 
-  // Drill-down filtered transactions
-  const drillDownTransactions = useMemo(() => {
-    if (!drillDown) return [];
-    const catMap = new Map(ledger.categories.map((c) => [c.id, c]));
+  const drillDownTransactions = useMemo(
+    () =>
+      filterDrillDownTransactions(
+        drillDown,
+        ledger.transactions,
+        ledger.categories,
+        transactionsByYear
+      ),
+    [drillDown, ledger.transactions, ledger.categories, transactionsByYear]
+  );
 
-    // Precalculate category ID set outside the transaction filter loop
-    let targetCategoryIds: Set<string> | null = null;
-    let includeUncategorizedInMulti = false;
-
-    if (drillDown.categoryIds && drillDown.categoryIds.length > 0) {
-      const ids: string[] = [];
-      for (const cid of drillDown.categoryIds) {
-        if (cid === 'uncategorized') {
-          includeUncategorizedInMulti = true;
-          continue;
-        }
-        ids.push(cid);
-        if (drillDown.includeChildren) {
-          for (const c of ledger.categories) {
-            if (c.parentId === cid) ids.push(c.id);
-          }
-        }
-      }
-      targetCategoryIds = new Set(ids);
-    } else if (drillDown.categoryId && drillDown.categoryId !== 'uncategorized') {
-      if (drillDown.includeChildren) {
-        const ids = [drillDown.categoryId];
-        for (const c of ledger.categories) {
-          if (c.parentId === drillDown.categoryId) ids.push(c.id);
-        }
-        targetCategoryIds = new Set(ids);
-      } else {
-        targetCategoryIds = new Set([drillDown.categoryId]);
-      }
-    }
-
-    const targetYear = drillDown.year && drillDown.year !== 'all' ? drillDown.year : null;
-    const targetMonth = drillDown.month !== null && drillDown.month !== undefined ? drillDown.month : null;
-    const targetMonthSet =
-      drillDown.months && drillDown.months.length > 0 ? new Set(drillDown.months) : null;
-    const sourceList =
-      targetYear !== null
-        ? transactionsByYear.get(targetYear) ?? []
-        : ledger.transactions;
-
-    const targetAccount =
-      drillDown.account !== undefined && drillDown.account !== null ? drillDown.account : null;
-
-    return sourceList
-      .filter((tx) => {
-        const txMonth = Number(tx.date.slice(5, 7)) - 1;
-        if (targetMonthSet) {
-          if (!targetMonthSet.has(txMonth)) return false;
-        } else if (targetMonth !== null && txMonth !== targetMonth) {
-          return false;
-        }
-
-        if (targetAccount !== null) {
-          const acctName = tx.account?.trim() || 'Uncategorized Account';
-          if (acctName !== targetAccount) return false;
-        }
-
-        const cat = tx.categoryId ? catMap.get(tx.categoryId) : undefined;
-
-        if (drillDown.categoryId === 'uncategorized') {
-          if (tx.categoryId !== null) return false;
-          if (drillDown.flowType === 'income' && tx.amount < 0) return false;
-          if (drillDown.flowType === 'expense' && tx.amount >= 0) return false;
-          return true;
-        }
-
-        if (targetCategoryIds || includeUncategorizedInMulti) {
-          const matchesCat = tx.categoryId !== null && (targetCategoryIds?.has(tx.categoryId) ?? false);
-          const matchesUncat = includeUncategorizedInMulti && tx.categoryId === null;
-          if (!matchesCat && !matchesUncat) return false;
-
-          if (drillDown.flowType && drillDown.flowType !== 'all') {
-            if (cat) return cat.type === drillDown.flowType;
-            if (drillDown.flowType === 'income') return tx.amount >= 0;
-            if (drillDown.flowType === 'expense') return tx.amount < 0;
-            return false;
-          }
-          return true;
-        }
-
-        if (drillDown.flowType && drillDown.flowType !== 'all') {
-          if (cat) return cat.type === drillDown.flowType;
-          if (drillDown.flowType === 'income') return tx.amount >= 0;
-          if (drillDown.flowType === 'expense') return tx.amount < 0;
-          return false;
-        }
-
-        if (drillDown.includeExcluded) {
-          return true;
-        }
-
-        // 'all' cashflow omits excluded categories
-        return !cat || cat.type !== 'excluded';
-      })
-      .sort((a, b) => b.date.localeCompare(a.date));
-  }, [drillDown, ledger.transactions, ledger.categories, transactionsByYear]);
-
-  const navItems: Array<{ id: NavTab; label: string; shortLabel: string; icon: typeof BarChart3 }> = [
-    { id: 'report', label: 'Reports', shortLabel: 'Reports', icon: BarChart3 },
-    { id: 'transactions', label: 'Transactions', shortLabel: 'Transactions', icon: ListFilter },
-    { id: 'settings', label: 'Settings', shortLabel: 'Settings', icon: Settings },
-  ];
+  const lastUndoLabel = undoStack.length > 0 ? undoStack[undoStack.length - 1].label : undefined;
 
   return (
     <>
@@ -1244,7 +709,7 @@ export default function App() {
         type="file"
         accept=".json,application/json"
         className="hidden"
-        onChange={handleLocalFileInputChange}
+        onChange={(e) => void handleLocalFileInputChange(e, closeStorageModal)}
       />
 
       {isHydratingStorage || showWelcome ? (
@@ -1252,226 +717,59 @@ export default function App() {
           isHydratingStorage={isHydratingStorage}
           isLoadingFile={isFileBusy}
           notice={welcomeNotice}
-          onLoadFromFile={handleRequestLoadFromFile}
+          onLoadFromFile={() => void requestLoadFromFile(closeStorageModal)}
           onGetStarted={handleGetStarted}
         />
       ) : (
         <div className="min-h-screen bg-[#F6F8F9] dark:bg-[#0D1114] text-slate-900 dark:text-slate-100 flex">
-      {/* Desktop Sidebar Navigation (Material Navigation Rail / Drawer) */}
-      <aside className="hidden lg:flex lg:flex-col lg:w-56 lg:fixed lg:inset-y-0 bg-white dark:bg-[#13191D] border-r border-slate-200 dark:border-slate-800 px-3 py-3.5 justify-between z-20">
-        <div className="space-y-4">
-          <div className="px-1.5 flex items-center gap-2.5">
-            <img
-              src={`${import.meta.env.BASE_URL}assets/clear-cashflow-logo.png`}
-              alt="Clear Cashflow logo"
-              referrerPolicy="no-referrer"
-              className="w-8 h-8 object-contain shrink-0"
+          <AppSidebar
+            activeTab={activeTab}
+            onSelectTab={setActiveTab}
+            uncategorizedCount={uncategorizedCount}
+            undoCount={undoStack.length}
+            lastUndoLabel={lastUndoLabel}
+            isFileBusy={isFileBusy}
+            localFileName={localFileName}
+            hasUnsavedFileChanges={hasUnsavedFileChanges}
+            isDark={isDark}
+            onOpenImport={() => setImportOpen(true)}
+            onUndo={handleUndo}
+            onRequestLoadFromFile={() => void requestLoadFromFile(closeStorageModal)}
+            onSaveToLocalFile={() => void handleSaveToLocalFile(undefined, false)}
+            onOpenStorageModal={() => setStorageModalOpen(true)}
+            onToggleDark={handleToggleDark}
+          />
+
+          <div className="flex-1 lg:pl-56 flex flex-col min-w-0">
+            <MobileTopBar
+              undoCount={undoStack.length}
+              lastUndoLabel={lastUndoLabel}
+              hasUnsavedFileChanges={hasUnsavedFileChanges}
+              isDark={isDark}
+              onUndo={handleUndo}
+              onOpenImport={() => setImportOpen(true)}
+              onOpenStorageModal={() => setStorageModalOpen(true)}
+              onToggleDark={handleToggleDark}
             />
-            <span className="font-display font-bold text-sm tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap">
-              Clear Cashflow
-            </span>
-          </div>
 
-          <button
-            type="button"
-            onClick={() => setImportOpen(true)}
-            className="w-full min-h-[38px] px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 dark:bg-blue-600 dark:hover:bg-blue-500 text-white text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors shadow-xs whitespace-nowrap"
-          >
-            <Upload className="w-3.5 h-3.5" />
-            Import Statement
-          </button>
-
-          <nav className="space-y-0.5" aria-label="Primary navigation">
-            {navItems.map((item) => {
-              const Icon = item.icon;
-              const active = activeTab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setActiveTab(item.id)}
-                  className={`w-full min-h-[38px] px-3 py-2 rounded-xl text-xs font-medium flex items-center justify-between transition-colors ${
-                    active
-                      ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300'
-                      : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/60 hover:text-slate-900 dark:hover:text-slate-100'
-                  }`}
+            <main className="flex-1 w-full max-w-[1600px] mx-auto px-3 sm:px-4 lg:px-5 py-3.5 pb-20 lg:pb-6 space-y-3.5">
+              {storageError && (
+                <div
+                  role="alert"
+                  className="bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-sm text-red-700 dark:text-red-300"
                 >
-                  <span className="flex items-center gap-2.5">
-                    <Icon className="w-4 h-4 shrink-0" />
-                    <span className="whitespace-nowrap">{item.label}</span>
-                  </span>
-                  {item.id === 'transactions' && uncategorizedCount > 0 && (
-                    <span className="font-mono tabular-nums text-xs text-amber-700 dark:text-amber-400">
-                      {uncategorizedCount}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </nav>
-        </div>
+                  <span className="flex-1 min-w-[200px]">{storageError}</span>
+                  <button
+                    type="button"
+                    onClick={clearStorageError}
+                    className="text-xs font-medium opacity-80 hover:opacity-100 shrink-0"
+                  >
+                    Dismiss
+                  </button>
+                </div>
+              )}
 
-        {/* Bottom Storage, Local File & Theme Controls */}
-        <div className="space-y-1.5 pt-3 border-t border-slate-200 dark:border-slate-800">
-          <button
-            type="button"
-            disabled={undoStack.length === 0}
-            onClick={handleUndo}
-            title={
-              undoStack.length > 0
-                ? `Undo: ${undoStack[undoStack.length - 1].label} (Ctrl+Z)`
-                : 'Nothing to undo'
-            }
-            className="w-full min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-medium flex items-center justify-between transition-colors border bg-slate-50 dark:bg-slate-900/50 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 disabled:pointer-events-none"
-          >
-            <span className="flex items-center gap-2 min-w-0">
-              <Undo2 className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">
-                {undoStack.length > 0 ? `Undo (${undoStack.length})` : 'Undo'}
-              </span>
-            </span>
-            {undoStack.length > 0 && (
-              <span className="text-[11px] font-mono text-slate-400 dark:text-slate-500 shrink-0">
-                ⌘Z
-              </span>
-            )}
-          </button>
-
-          <div className="grid grid-cols-2 gap-1.5">
-            <button
-              type="button"
-              disabled={isFileBusy}
-              onClick={handleRequestLoadFromFile}
-              title="Load ledger JSON from a file"
-              className="min-h-[34px] px-2.5 py-1.5 rounded-xl text-xs font-medium flex items-center justify-center gap-1.5 transition-colors border bg-slate-50 dark:bg-slate-900/50 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40"
-            >
-              <FolderOpen className="w-3.5 h-3.5 shrink-0" />
-              <span>Load File</span>
-            </button>
-            <button
-              type="button"
-              disabled={isFileBusy}
-              onClick={() => handleSaveToLocalFile(undefined, false)}
-              title={localFileName ? `Save to ${localFileName}` : 'Save ledger to a file'}
-              className={`min-h-[34px] px-2.5 py-1.5 rounded-xl text-xs font-medium flex items-center justify-center gap-1.5 transition-colors border disabled:opacity-40 ${
-                hasUnsavedFileChanges
-                  ? 'bg-amber-50 dark:bg-amber-950/30 border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-300 hover:bg-amber-100/70'
-                  : 'bg-slate-50 dark:bg-slate-900/50 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-              }`}
-            >
-              <Save className="w-3.5 h-3.5 shrink-0" />
-              <span>Save File</span>
-            </button>
-          </div>
-
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setStorageModalOpen(true)}
-              className="flex-1 min-h-[34px] px-2.5 py-1.5 rounded-xl text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2 truncate transition-colors"
-            >
-              <Database className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">
-                {localFileName ?? 'Browser & File Storage'}
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={handleToggleDark}
-              aria-label="Toggle dark mode"
-              className="min-w-[34px] min-h-[34px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-            >
-              {isDark ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
-            </button>
-          </div>
-        </div>
-      </aside>
-
-      {/* Main Viewport Area */}
-      <div className="flex-1 lg:pl-56 flex flex-col min-w-0">
-        {/* Mobile Compact Top App Bar (48px) */}
-        <header className="lg:hidden sticky top-0 z-30 h-12 px-3 bg-white/90 dark:bg-[#13191D]/90 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <img
-              src={`${import.meta.env.BASE_URL}assets/clear-cashflow-logo.png`}
-              alt="Clear Cashflow logo"
-              referrerPolicy="no-referrer"
-              className="w-7 h-7 object-contain shrink-0"
-            />
-            <span className="font-display font-semibold text-sm text-slate-900 dark:text-slate-100 truncate">
-              Clear Cashflow
-            </span>
-          </div>
-
-          <div className="flex items-center gap-0.5 shrink-0">
-            <button
-              type="button"
-              disabled={undoStack.length === 0}
-              onClick={handleUndo}
-              title={
-                undoStack.length > 0
-                  ? `Undo: ${undoStack[undoStack.length - 1].label}`
-                  : 'Nothing to undo'
-              }
-              aria-label={
-                undoStack.length > 0
-                  ? `Undo ${undoStack[undoStack.length - 1].label}`
-                  : 'Undo last change'
-              }
-              className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-35 disabled:pointer-events-none"
-            >
-              <Undo2 className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setImportOpen(true)}
-              aria-label="Import statement"
-              className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-xl text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/40"
-            >
-              <Upload className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setStorageModalOpen(true)}
-              aria-label="Browser and file storage"
-              className={`min-w-[38px] min-h-[38px] flex items-center justify-center rounded-xl ${
-                hasUnsavedFileChanges
-                  ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300'
-                  : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-              }`}
-            >
-              <Database className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={handleToggleDark}
-              aria-label="Toggle dark mode"
-              className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
-            >
-              {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-            </button>
-          </div>
-        </header>
-
-        {/* Main Content */}
-        <main className="flex-1 w-full max-w-[1600px] mx-auto px-3 sm:px-4 lg:px-5 py-3.5 pb-20 lg:pb-6 space-y-3.5">
-          {storageError && (
-            <div
-              role="alert"
-              className="bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-sm text-red-700 dark:text-red-300"
-            >
-              <span className="flex-1 min-w-[200px]">{storageError}</span>
-              <button
-                type="button"
-                onClick={() => setStorageError(null)}
-                className="text-xs font-medium opacity-80 hover:opacity-100 shrink-0"
-              >
-                Dismiss
-              </button>
-            </div>
-          )}
-
-          {activeTab === 'report' && (
+              {activeTab === 'report' && (
                 <AnnualReportView
                   yearTransactions={activeYearTransactions}
                   transactionsByYear={transactionsByYear}
@@ -1487,9 +785,7 @@ export default function App() {
                   onDrillDown={setDrillDown}
                   onOpenImport={() => setImportOpen(true)}
                   onGoToUncategorized={() => setActiveTab('transactions')}
-                  onEditTransaction={(tx) =>
-                    setEditorState({ open: true, transaction: tx })
-                  }
+                  onEditTransaction={(tx) => setEditorState({ open: true, transaction: tx })}
                   reportSubTab={reportSubTab}
                   onSelectReportSubTab={setReportSubTab}
                 />
@@ -1507,12 +803,8 @@ export default function App() {
                   onBulkSetAccount={handleBulkSetAccount}
                   onBulkSetNote={handleBulkSetNote}
                   onBulkDelete={(ids) => setPendingBulkDeleteIds(ids)}
-                  onEditTransaction={(tx) =>
-                    setEditorState({ open: true, transaction: tx })
-                  }
-                  onAddTransaction={() =>
-                    setEditorState({ open: true, transaction: null })
-                  }
+                  onEditTransaction={(tx) => setEditorState({ open: true, transaction: tx })}
+                  onAddTransaction={() => setEditorState({ open: true, transaction: null })}
                   onOpenImport={() => setImportOpen(true)}
                   onRunAutoCategorize={() => setAutoCatPreviewOpen(true)}
                 />
@@ -1553,160 +845,129 @@ export default function App() {
                   }}
                 />
               )}
-        </main>
+            </main>
 
-        {/* Mobile Bottom Navigation Bar (56px) */}
-        <nav
-          aria-label="Mobile navigation"
-          className="lg:hidden fixed bottom-0 left-0 right-0 z-30 bg-white/95 dark:bg-[#13191D]/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 pb-safe"
-        >
-          <div className="grid grid-cols-3 h-14">
-            {navItems.map((item) => {
-              const Icon = item.icon;
-              const active = activeTab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setActiveTab(item.id)}
-                  className={`flex flex-col items-center justify-center gap-0.5 transition-colors ${
-                    active
-                      ? 'text-blue-600 dark:text-blue-400'
-                      : 'text-slate-500 dark:text-slate-400'
-                  }`}
-                >
-                  <Icon className="w-4 h-4" />
-                  <span className="text-[10px] sm:text-[11px] font-medium tracking-tight truncate max-w-full px-0.5">
-                    {item.shortLabel}
-                  </span>
-                </button>
-              );
-            })}
+            <MobileBottomNav activeTab={activeTab} onSelectTab={setActiveTab} />
           </div>
-        </nav>
-      </div>
 
-      {/* Modals & Drawers */}
-      <ImportModal
-        open={importOpen}
-        currency={ledger.currency}
-        categories={ledger.categories}
-        rules={ledger.rules}
-        existingTransactions={ledger.transactions}
-        onClose={() => setImportOpen(false)}
-        onImport={handleImportRows}
-      />
+          {/* Modals & Drawers */}
+          <ImportModal
+            open={importOpen}
+            currency={ledger.currency}
+            categories={ledger.categories}
+            rules={ledger.rules}
+            existingTransactions={ledger.transactions}
+            onClose={() => setImportOpen(false)}
+            onImport={handleImportRows}
+          />
 
-      <TransactionEditorModal
-        open={editorState.open}
-        transaction={editorState.transaction}
-        categories={ledger.categories}
-        accounts={accountsList}
-        onClose={() => setEditorState({ open: false, transaction: null })}
-        onSave={handleSaveTransaction}
-        onDelete={handleDeleteTransaction}
-        onCreateRuleFromTransaction={handleCreateRuleFromTransaction}
-      />
+          <TransactionEditorModal
+            open={editorState.open}
+            transaction={editorState.transaction}
+            categories={ledger.categories}
+            accounts={accountsList}
+            onClose={() => setEditorState({ open: false, transaction: null })}
+            onSave={handleSaveTransaction}
+            onDelete={handleDeleteTransaction}
+            onCreateRuleFromTransaction={handleCreateRuleFromTransaction}
+          />
 
-      <DrillDownSheet
-        context={drillDown}
-        transactions={drillDownTransactions}
-        categories={ledger.categories}
-        currency={ledger.currency}
-        onClose={() => setDrillDown(null)}
-        onQuickCategorize={handleQuickCategorize}
-        onEditTransaction={(tx) => setEditorState({ open: true, transaction: tx })}
-      />
+          <DrillDownSheet
+            context={drillDown}
+            transactions={drillDownTransactions}
+            categories={ledger.categories}
+            currency={ledger.currency}
+            onClose={() => setDrillDown(null)}
+            onQuickCategorize={handleQuickCategorize}
+            onEditTransaction={(tx) => setEditorState({ open: true, transaction: tx })}
+          />
 
-      <AutoCategorizeConfirmModal
-        open={autoCatPreviewOpen}
-        transactions={ledger.transactions}
-        rules={ledger.rules}
-        categories={ledger.categories}
-        currency={ledger.currency}
-        onClose={() => setAutoCatPreviewOpen(false)}
-        onConfirm={(updatedTransactions, matchedCount) => {
-          updateLedger(
-            (prev) => ({
-              ...prev,
-              transactions: updatedTransactions,
-            }),
-            `Auto-categorize ${matchedCount} transaction${matchedCount === 1 ? '' : 's'}`
-          );
-          setAutoCatPreviewOpen(false);
-          showToast(`Auto-categorized ${matchedCount} transaction(s)`, true);
-        }}
-      />
+          <AutoCategorizeConfirmModal
+            open={autoCatPreviewOpen}
+            transactions={ledger.transactions}
+            rules={ledger.rules}
+            categories={ledger.categories}
+            currency={ledger.currency}
+            onClose={() => setAutoCatPreviewOpen(false)}
+            onConfirm={(updatedTransactions, matchedCount) => {
+              updateLedger(
+                (prev) => ({
+                  ...prev,
+                  transactions: updatedTransactions,
+                }),
+                `Auto-categorize ${matchedCount} transaction${matchedCount === 1 ? '' : 's'}`
+              );
+              setAutoCatPreviewOpen(false);
+              showToast(`Auto-categorized ${matchedCount} transaction(s)`, true);
+            }}
+          />
 
-      <StorageModal
-        open={storageModalOpen}
-        browserSavedAt={browserSavedAt}
-        localFileName={localFileName}
-        localFileSavedAt={localFileSavedAt}
-        hasLocalFileHandle={Boolean(localFileHandle)}
-        hasUnsavedFileChanges={hasUnsavedFileChanges}
-        isFileBusy={isFileBusy}
-        ledger={ledger}
-        onClose={() => setStorageModalOpen(false)}
-        onLoadFromFile={handleRequestLoadFromFile}
-        onSaveToFile={handleSaveToLocalFile}
-        onRequestClearBrowserStorage={() => {
-          setStorageModalOpen(false);
-          setConfirmClearStorageOpen(true);
-        }}
-        onChangeCurrency={(currency) => {
-          updateLedger((prev) => ({ ...prev, currency }), `Change currency to ${currency}`);
-          showToast(`Currency changed to ${currency}`, true);
-        }}
-      />
+          <StorageModal
+            open={storageModalOpen}
+            browserSavedAt={browserSavedAt}
+            localFileName={localFileName}
+            localFileSavedAt={localFileSavedAt}
+            hasLocalFileHandle={Boolean(localFileHandle)}
+            hasUnsavedFileChanges={hasUnsavedFileChanges}
+            isFileBusy={isFileBusy}
+            ledger={ledger}
+            onClose={() => setStorageModalOpen(false)}
+            onLoadFromFile={() => void requestLoadFromFile(closeStorageModal)}
+            onSaveToFile={handleSaveToLocalFile}
+            onRequestClearBrowserStorage={() => {
+              setStorageModalOpen(false);
+              setConfirmClearStorageOpen(true);
+            }}
+            onChangeCurrency={(currency) => {
+              updateLedger((prev) => ({ ...prev, currency }), `Change currency to ${currency}`);
+              showToast(`Currency changed to ${currency}`, true);
+            }}
+          />
 
-      {/* Confirmation Dialog for Clearing Browser Storage */}
-      <ConfirmDialog
-        open={confirmClearStorageOpen}
-        title="Clear all browser storage?"
-        description="This removes your saved ledger, categories, keyword rules, and preferences from this browser. Any local JSON files saved on your computer will remain untouched."
-        details={[
-          `${ledger.transactions.length.toLocaleString()} transaction(s) in browser`,
-          `${ledger.categories.length} category entries`,
-          `${ledger.rules.length} keyword rule(s)`,
-        ]}
-        confirmLabel="Clear Browser Storage"
-        destructive
-        isBusy={isClearingStorage}
-        onConfirm={handleConfirmClearBrowserStorage}
-        onCancel={() => setConfirmClearStorageOpen(false)}
-      />
+          <ConfirmDialog
+            open={confirmClearStorageOpen}
+            title="Clear all browser storage?"
+            description="This removes your saved ledger, categories, keyword rules, and preferences from this browser. Any local JSON files saved on your computer will remain untouched."
+            details={[
+              `${ledger.transactions.length.toLocaleString()} transaction(s) in browser`,
+              `${ledger.categories.length} category entries`,
+              `${ledger.rules.length} keyword rule(s)`,
+            ]}
+            confirmLabel="Clear Browser Storage"
+            destructive
+            isBusy={isClearingStorage}
+            onConfirm={handleConfirmClearBrowserStorage}
+            onCancel={() => setConfirmClearStorageOpen(false)}
+          />
 
-      {/* Confirmation Dialog for Bulk Transaction Delete */}
-      <ConfirmDialog
-        open={pendingBulkDeleteIds !== null}
-        title={`Delete ${pendingBulkDeleteIds?.length ?? 0} transaction(s)?`}
-        description="These transactions will be removed from your ledger. You can undo right away or restore from a saved local JSON file backup."
-        confirmLabel="Delete Transactions"
-        destructive
-        onConfirm={handleConfirmBulkDelete}
-        onCancel={() => setPendingBulkDeleteIds(null)}
-      />
+          <ConfirmDialog
+            open={pendingBulkDeleteIds !== null}
+            title={`Delete ${pendingBulkDeleteIds?.length ?? 0} transaction(s)?`}
+            description="These transactions will be removed from your ledger. You can undo right away or restore from a saved local JSON file backup."
+            confirmLabel="Delete Transactions"
+            destructive
+            onConfirm={handleConfirmBulkDelete}
+            onCancel={() => setPendingBulkDeleteIds(null)}
+          />
 
-      {/* Confirmation Dialog for Applying Categories & Rules */}
-      <ConfirmDialog
-        open={pendingConfigUpdate !== null}
-        title={`Replace categories & rules from ${pendingConfigUpdate?.sourceLabel ?? 'file'}?`}
-        description="This updates your categories and auto-categorization rules while keeping your transactions intact. Matching category names will stay linked, and changes save automatically in your browser."
-        details={
-          pendingConfigUpdate
-            ? [
-                `${pendingConfigUpdate.categories.length} category entries`,
-                `${pendingConfigUpdate.rules.length} keyword rules`,
-                `${ledger.transactions.length} existing transaction(s) preserved`,
-              ]
-            : undefined
-        }
-        confirmLabel="Apply Categories & Rules"
-        onConfirm={handleConfirmConfigUpdate}
-        onCancel={() => setPendingConfigUpdate(null)}
-      />
-    </div>
+          <ConfirmDialog
+            open={pendingConfigUpdate !== null}
+            title={`Replace categories & rules from ${pendingConfigUpdate?.sourceLabel ?? 'file'}?`}
+            description="This updates your categories and auto-categorization rules while keeping your transactions intact. Matching category names will stay linked, and changes save automatically in your browser."
+            details={
+              pendingConfigUpdate
+                ? [
+                    `${pendingConfigUpdate.categories.length} category entries`,
+                    `${pendingConfigUpdate.rules.length} keyword rules`,
+                    `${ledger.transactions.length} existing transaction(s) preserved`,
+                  ]
+                : undefined
+            }
+            confirmLabel="Apply Categories & Rules"
+            onConfirm={handleConfirmConfigUpdate}
+            onCancel={() => setPendingConfigUpdate(null)}
+          />
+        </div>
       )}
 
       {/* Subtle Transient Toast with Optional Undo */}

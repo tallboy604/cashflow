@@ -1,19 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
-import {
-  BarChart3,
-  GitCompare,
-  Landmark,
-  Table2,
-  Upload,
-} from 'lucide-react';
-import { exportOverviewPdf } from '../utils/reportPdfExport';
-import {
-  AccountType,
-  Category,
-  DrillDownContext,
-  FlowType,
-  Transaction,
-} from '../types/finance';
+import { BarChart3, GitCompare, Landmark, Table2 } from 'lucide-react';
+import { useCopyToClipboard } from '../hooks/useCopyToClipboard';
+import { AccountType, Category, DrillDownContext, FlowType, Transaction } from '../types/finance';
 import { computeAnnualCashflow, MatrixRow } from '../utils/cashflowMatrix';
 import {
   buildCategoryDisplayNameMap,
@@ -21,22 +9,57 @@ import {
   FULL_MONTH_NAMES,
   MONTH_NAMES,
 } from '../utils/defaults';
+import { exportOverviewPdf } from '../utils/reportPdfExport';
+import { downloadCsvRows, serializeDelimitedRows } from '../utils/tabularExport';
 import { AccountSummaryView } from './AccountSummaryView';
-import { CashflowMatrixView } from './CashflowMatrixView';
-import { CategoryAveragesComparisonView } from './CategoryAveragesComparisonView';
-import { CategoryMonthlyStackedBarChart } from './CategoryMonthlyStackedBarChart';
-import { CategoryPieChart } from './CategoryPieChart';
 import {
   AnnualOverviewFilterButtons,
   UNCATEGORIZED_FILTER_ID,
 } from './AnnualOverviewFilterButtons';
+import { CashflowMatrixView } from './CashflowMatrixView';
+import { CategoryAveragesComparisonView } from './CategoryAveragesComparisonView';
+import { CategoryMonthlyStackedBarChart } from './CategoryMonthlyStackedBarChart';
+import { CategoryPieChart } from './CategoryPieChart';
+import { OverviewLargestTransactions } from './OverviewLargestTransactions';
 import { ReportActionsBar } from './ReportActionsBar';
+import { ReportEmptyState } from './ReportEmptyState';
 
 export type ReportSubTab =
   | 'overview'
   | 'category-month'
   | 'account-month'
   | 'comparison';
+
+const REPORT_TABS = [
+  {
+    id: 'overview' as const,
+    label: 'Overview',
+    hint: 'KPIs & monthly totals',
+    icon: BarChart3,
+    getDescription: (year: number) => `Overview, KPIs & largest transactions in ${year}`,
+  },
+  {
+    id: 'category-month' as const,
+    label: 'Category Cashflow',
+    hint: 'Matrix & monthly bars',
+    icon: Table2,
+    getDescription: (year: number) => `Category cashflow across months in ${year}`,
+  },
+  {
+    id: 'account-month' as const,
+    label: 'Account Cashflow',
+    hint: 'Types, Cr/Dr & charts',
+    icon: Landmark,
+    getDescription: (year: number) => `Account cashflow across months in ${year}`,
+  },
+  {
+    id: 'comparison' as const,
+    label: 'YoY Comparison',
+    hint: 'Multi-year averages',
+    icon: GitCompare,
+    getDescription: (year: number) => `Year-over-year monthly category averages for ${year}`,
+  },
+] as const;
 
 interface AnnualReportViewProps {
   yearTransactions: Transaction[];
@@ -93,8 +116,8 @@ export function AnnualReportView({
   );
   const [minAmountInput, setMinAmountInput] = useState<string>('500');
   const [includeExcludedLarge, setIncludeExcludedLarge] = useState(false);
+  const { copied: copiedTsv, copyText } = useCopyToClipboard();
 
-  // Sync category selection on initial load or if categories prop updates from empty
   useEffect(() => {
     setSelectedCategoryIds((prev) => {
       if (prev.size === 0 && categories.length > 0) {
@@ -151,7 +174,6 @@ export function AnnualReportView({
     });
   }, [categoryFilteredTransactions, isAllMonthsSelected, selectedMonths]);
 
-  // 12-month series (respects Category multi-filter; keeps full year visible for monthly charts)
   const {
     incomeRows: yearCatIncomeRows,
     expenseRows: yearCatExpenseRows,
@@ -171,7 +193,6 @@ export function AnnualReportView({
     return count;
   }, [overviewTransactions]);
 
-  // Period-filtered summary (respects both Category & Month multi-filters for KPIs & Pie Charts)
   const {
     totalIncome,
     totalExpenses,
@@ -202,7 +223,6 @@ export function AnnualReportView({
   const { topIncomeTransactions, topExpenseTransactions } = useMemo(() => {
     const inc: Transaction[] = [];
     const exp: Transaction[] = [];
-    const allowExcluded = includeExcludedLarge;
 
     for (let i = 0; i < overviewTransactions.length; i += 1) {
       const tx = overviewTransactions[i];
@@ -210,7 +230,7 @@ export function AnnualReportView({
       if (minLargeThreshold > 0 ? absAmt <= minLargeThreshold : absAmt <= 0) continue;
 
       const cat = tx.categoryId ? categoryMap.get(tx.categoryId) : undefined;
-      if (!allowExcluded && cat?.type === 'excluded') continue;
+      if (!includeExcludedLarge && cat?.type === 'excluded') continue;
 
       if (tx.amount > 0 && (!cat || cat.type === 'income' || cat.type === 'excluded')) {
         inc.push(tx);
@@ -229,20 +249,13 @@ export function AnnualReportView({
       topIncomeTransactions: inc,
       topExpenseTransactions: exp,
     };
-  }, [
-    overviewTransactions,
-    categoryMap,
-    includeExcludedLarge,
-    minLargeThreshold,
-  ]);
+  }, [overviewTransactions, categoryMap, includeExcludedLarge, minLargeThreshold]);
 
   const savingsRate =
     totalIncome > 0 ? ((netCashflow / totalIncome) * 100).toFixed(1) : '0.0';
 
   const fmt = (amount: number, showPlus = false) =>
     formatCurrency(amount, currency, { wholeDollars: true, showPlus });
-
-  const currencySymbol = currency === 'EUR' ? '€' : currency === 'GBP' ? '£' : '$';
 
   const activePeriodLabel = useMemo(() => {
     if (selectedMonthsArray.length === 0 || selectedMonthsArray.length === 12) {
@@ -258,12 +271,12 @@ export function AnnualReportView({
   }, [selectedMonthsArray, activeYear]);
 
   const openCellDrillDown = (row: MatrixRow, monthIdx: number | null) => {
-    const useSingleMonth = monthIdx !== null ? monthIdx : selectedMonthsArray.length === 1 ? selectedMonthsArray[0] : null;
-    const useMultiMonths = monthIdx === null && selectedMonthsArray.length > 1 ? selectedMonthsArray : undefined;
+    const useSingleMonth =
+      monthIdx !== null ? monthIdx : selectedMonthsArray.length === 1 ? selectedMonthsArray[0] : null;
+    const useMultiMonths =
+      monthIdx === null && selectedMonthsArray.length > 1 ? selectedMonthsArray : undefined;
     const periodLabel =
-      monthIdx !== null
-        ? `${FULL_MONTH_NAMES[monthIdx]} ${activeYear}`
-        : activePeriodLabel;
+      monthIdx !== null ? `${FULL_MONTH_NAMES[monthIdx]} ${activeYear}` : activePeriodLabel;
     onDrillDown({
       title: row.name,
       subtitle: periodLabel,
@@ -281,12 +294,12 @@ export function AnnualReportView({
     monthIdx: number | null,
     label: string
   ) => {
-    const useSingleMonth = monthIdx !== null ? monthIdx : selectedMonthsArray.length === 1 ? selectedMonthsArray[0] : null;
-    const useMultiMonths = monthIdx === null && selectedMonthsArray.length > 1 ? selectedMonthsArray : undefined;
+    const useSingleMonth =
+      monthIdx !== null ? monthIdx : selectedMonthsArray.length === 1 ? selectedMonthsArray[0] : null;
+    const useMultiMonths =
+      monthIdx === null && selectedMonthsArray.length > 1 ? selectedMonthsArray : undefined;
     const periodLabel =
-      monthIdx !== null
-        ? `${FULL_MONTH_NAMES[monthIdx]} ${activeYear}`
-        : activePeriodLabel;
+      monthIdx !== null ? `${FULL_MONTH_NAMES[monthIdx]} ${activeYear}` : activePeriodLabel;
 
     const multiCatIds =
       selectedCategoryIds.size > 0
@@ -307,83 +320,46 @@ export function AnnualReportView({
     });
   };
 
-  const [copiedTsv, setCopiedTsv] = useState(false);
+  const buildOverviewExportRows = (): Array<Array<string | number>> => [
+    ['Section', 'Label', 'Amount', 'Details'],
+    ['Summary', 'Period', activePeriodLabel, `${effectiveActiveMonthCount} active mo`],
+    ['Summary', 'Total Income', totalIncome.toFixed(2), `${(totalIncome / effectiveActiveMonthCount).toFixed(2)} / mo avg`],
+    ['Summary', 'Total Expenses', totalExpenses.toFixed(2), `${(totalExpenses / effectiveActiveMonthCount).toFixed(2)} / mo avg`],
+    ['Summary', 'Net Cashflow', netCashflow.toFixed(2), `${savingsRate}% savings rate`],
+    [],
+    ['Monthly Totals', 'Month', 'Income', 'Expenses', 'Net'],
+    ...MONTH_NAMES.map((m, idx) => [
+      'Monthly Totals',
+      m,
+      incomeMonthTotals[idx].toFixed(2),
+      expenseMonthTotals[idx].toFixed(2),
+      netMonthTotals[idx].toFixed(2),
+    ]),
+    ['Monthly Totals', 'Total', totalIncome.toFixed(2), totalExpenses.toFixed(2), netCashflow.toFixed(2)],
+    [],
+    ['Income by Category', 'Category', 'Amount', 'Monthly Avg'],
+    ...topIncomeCategories.map((r) => [
+      'Income by Category',
+      r.name,
+      r.yearTotal.toFixed(2),
+      (r.yearTotal / effectiveActiveMonthCount).toFixed(2),
+    ]),
+    [],
+    ['Expenses by Category', 'Category', 'Amount', 'Monthly Avg'],
+    ...topExpenseCategories.map((r) => [
+      'Expenses by Category',
+      r.name,
+      r.yearTotal.toFixed(2),
+      (r.yearTotal / effectiveActiveMonthCount).toFixed(2),
+    ]),
+  ];
 
-  const buildOverviewCsvOrTsv = (sep: '\t' | ',') => {
-    const esc = (val: string | number) => {
-      const s = String(val);
-      if (sep === ',' && (s.includes(',') || s.includes('"'))) {
-        return `"${s.replace(/"/g, '""')}"`;
-      }
-      return s;
-    };
-    const row = (cells: (string | number)[]) => cells.map(esc).join(sep);
-    const lines: string[] = [
-      row(['Section', 'Label', 'Amount', 'Details']),
-      row(['Summary', 'Period', activePeriodLabel, `${effectiveActiveMonthCount} active mo`]),
-      row(['Summary', 'Total Income', totalIncome.toFixed(2), `${(totalIncome / effectiveActiveMonthCount).toFixed(2)} / mo avg`]),
-      row(['Summary', 'Total Expenses', totalExpenses.toFixed(2), `${(totalExpenses / effectiveActiveMonthCount).toFixed(2)} / mo avg`]),
-      row(['Summary', 'Net Cashflow', netCashflow.toFixed(2), `${savingsRate}% savings rate`]),
-      '',
-      row(['Monthly Totals', 'Month', 'Income', 'Expenses', 'Net']),
-      ...MONTH_NAMES.map((m, idx) =>
-        row([
-          'Monthly Totals',
-          m,
-          incomeMonthTotals[idx].toFixed(2),
-          expenseMonthTotals[idx].toFixed(2),
-          netMonthTotals[idx].toFixed(2),
-        ])
-      ),
-      row([
-        'Monthly Totals',
-        'Total',
-        totalIncome.toFixed(2),
-        totalExpenses.toFixed(2),
-        netCashflow.toFixed(2),
-      ]),
-      '',
-      row(['Income by Category', 'Category', 'Amount', 'Monthly Avg']),
-      ...topIncomeCategories.map((r) =>
-        row([
-          'Income by Category',
-          r.name,
-          r.yearTotal.toFixed(2),
-          (r.yearTotal / effectiveActiveMonthCount).toFixed(2),
-        ])
-      ),
-      '',
-      row(['Expenses by Category', 'Category', 'Amount', 'Monthly Avg']),
-      ...topExpenseCategories.map((r) =>
-        row([
-          'Expenses by Category',
-          r.name,
-          r.yearTotal.toFixed(2),
-          (r.yearTotal / effectiveActiveMonthCount).toFixed(2),
-        ])
-      ),
-    ];
-    return lines.join('\n');
-  };
-
-  const handleCopyTsv = async () => {
-    try {
-      await navigator.clipboard.writeText(buildOverviewCsvOrTsv('\t'));
-      setCopiedTsv(true);
-      setTimeout(() => setCopiedTsv(false), 2200);
-    } catch {
-      // ignore clipboard errors
-    }
+  const handleCopyTsv = () => {
+    void copyText(serializeDelimitedRows(buildOverviewExportRows(), '\t'));
   };
 
   const handleDownloadCsv = () => {
-    const blob = new Blob([buildOverviewCsvOrTsv(',')], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `overview-report-${activeYear}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadCsvRows(buildOverviewExportRows(), `overview-report-${activeYear}.csv`);
   };
 
   const handleExportPdf = () => {
@@ -417,79 +393,34 @@ export function AnnualReportView({
     });
   };
 
+  const activeTabMeta = REPORT_TABS.find((tab) => tab.id === currentSubTab) ?? REPORT_TABS[0];
+
   if (!hasTransactions) {
     return (
-      <div className="space-y-6">
-        <div>
-          <h1 className="font-display font-bold text-2xl text-slate-900 dark:text-slate-50 tracking-tight">
-            Annual Cashflow Report
-          </h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            Monthly income, expenses, and spending breakdown
-          </p>
-        </div>
-        <div className="bg-white dark:bg-[#161D22] border border-slate-200 dark:border-slate-800 rounded-2xl p-10 text-center space-y-4">
-          <h2 className="font-display font-semibold text-lg text-slate-900 dark:text-slate-100">
-            Import your statements to build your annual report
-          </h2>
-          <p className="text-sm text-slate-500 dark:text-slate-400 max-w-md mx-auto">
-            Once you import WealthSimple CSV or bank QFX files, your monthly category totals, charts, and drill-down breakdowns appear here automatically.
-          </p>
-          <button
-            type="button"
-            onClick={onOpenImport}
-            className="min-h-[44px] px-5 py-2.5 rounded-xl text-sm font-medium bg-blue-600 hover:bg-blue-700 text-white inline-flex items-center gap-2 transition-colors"
-          >
-            <Upload className="w-4 h-4" />
-            Import CSV / QFX
-          </button>
-        </div>
-      </div>
+      <ReportEmptyState
+        heading="Annual Cashflow Report"
+        subheading="Monthly income, expenses, and spending breakdown"
+        promptTitle="Import your statements to build your annual report"
+        promptDescription="Once you import WealthSimple CSV or bank QFX files, your monthly category totals, charts, and drill-down breakdowns appear here automatically."
+        ctaLabel="Import CSV / QFX"
+        onOpenImport={onOpenImport}
+      />
     );
   }
 
   return (
     <div className="space-y-3.5">
-      {/* Page Header */}
       <div>
         <h1 className="font-display font-bold text-xl text-slate-900 dark:text-slate-50 tracking-tight">
           Reports
         </h1>
       </div>
 
-      {/* Prominent Report Selector */}
       <nav
         aria-label="Select report view"
         className="bg-white dark:bg-[#161D22] border border-slate-200 dark:border-slate-800 rounded-xl p-1 sm:p-1.5 grid grid-cols-2 lg:grid-cols-4 gap-1 sm:gap-1.5 shadow-2xs"
       >
-        {(
-          [
-            {
-              id: 'overview' as const,
-              label: 'Overview',
-              hint: 'KPIs & monthly totals',
-              icon: BarChart3,
-            },
-            {
-              id: 'category-month' as const,
-              label: 'Category Cashflow',
-              hint: 'Matrix & monthly bars',
-              icon: Table2,
-            },
-            {
-              id: 'account-month' as const,
-              label: 'Account Cashflow',
-              hint: 'Types, Cr/Dr & charts',
-              icon: Landmark,
-            },
-            {
-              id: 'comparison' as const,
-              label: 'YoY Comparison',
-              hint: 'Multi-year averages',
-              icon: GitCompare,
-            },
-          ] as const
-        ).map((tab) => {
+        {REPORT_TABS.map((tab) => {
           const Icon = tab.icon;
           const isActive = currentSubTab === tab.id;
           return (
@@ -519,9 +450,7 @@ export function AnnualReportView({
                 </span>
                 <span
                   className={`hidden sm:block text-[11px] leading-tight mt-0.5 truncate ${
-                    isActive
-                      ? 'text-blue-100'
-                      : 'text-slate-500 dark:text-slate-400'
+                    isActive ? 'text-blue-100' : 'text-slate-500 dark:text-slate-400'
                   }`}
                 >
                   {tab.hint}
@@ -537,22 +466,10 @@ export function AnnualReportView({
       {/* Active Report Name & Description */}
       <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
         <h2 className="font-display font-bold text-lg text-slate-900 dark:text-slate-50 tracking-tight">
-          {currentSubTab === 'overview'
-            ? 'Overview'
-            : currentSubTab === 'category-month'
-            ? 'Category Cashflow'
-            : currentSubTab === 'account-month'
-            ? 'Account Cashflow'
-            : 'YoY Comparison'}
+          {activeTabMeta.label}
         </h2>
         <span className="text-xs text-slate-500 dark:text-slate-400">
-          {currentSubTab === 'overview'
-            ? `Overview, KPIs & largest transactions in ${activeYear}`
-            : currentSubTab === 'category-month'
-            ? `Category cashflow across months in ${activeYear}`
-            : currentSubTab === 'account-month'
-            ? `Account cashflow across months in ${activeYear}`
-            : `Year-over-year monthly category averages for ${activeYear}`}
+          {activeTabMeta.getDescription(activeYear)}
         </span>
       </div>
 
@@ -615,18 +532,13 @@ export function AnnualReportView({
             transactionCount={overviewTransactions.length}
             uncategorizedCount={overviewUncategorizedCount}
             onGoToUncategorized={onGoToUncategorized}
-            summary={
-              selectedMonths.size < 12 ? (
-                <span>{activePeriodLabel}</span>
-              ) : undefined
-            }
+            summary={selectedMonths.size < 12 ? <span>{activePeriodLabel}</span> : undefined}
             copiedTsv={copiedTsv}
             onCopyTsv={handleCopyTsv}
             onExportCsv={handleDownloadCsv}
             onExportPdf={handleExportPdf}
           />
 
-          {/* Overview Filter Buttons (Months and Categories with All Selected by Default) */}
           <AnnualOverviewFilterButtons
             categories={categories}
             selectedCategoryIds={selectedCategoryIds}
@@ -659,7 +571,9 @@ export function AnnualReportView({
 
             <button
               type="button"
-              onClick={() => openMonthFlowDrillDown('expense', null, `${activePeriodLabel} Expenses`)}
+              onClick={() =>
+                openMonthFlowDrillDown('expense', null, `${activePeriodLabel} Expenses`)
+              }
               className="min-w-0 text-left bg-white dark:bg-[#161D22] border border-slate-200 dark:border-slate-800 rounded-xl px-2.5 py-2 sm:px-3.5 sm:py-2.5 hover:border-blue-500/50 transition-colors"
             >
               <p className="text-[10px] sm:text-[11px] font-medium text-slate-500 dark:text-slate-400 truncate">
@@ -718,7 +632,7 @@ export function AnnualReportView({
             />
           </div>
 
-          {/* Income and Expenses by Month (Paired Horizontal Stacked Bar Chart, Below Pie Charts) */}
+          {/* Income and Expenses by Month */}
           <CategoryMonthlyStackedBarChart
             year={activeYear}
             incomeRows={yearCatIncomeRows}
@@ -728,224 +642,23 @@ export function AnnualReportView({
             onSelectCategory={(row, mIdx) => openCellDrillDown(row, mIdx)}
           />
 
-          {/* Largest Transactions Split into Income & Expenses (Configurable Threshold, Default > $500) */}
-          <section className="space-y-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-2.5 px-0.5">
-              <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
-                <h2 className="font-display font-semibold text-sm text-slate-900 dark:text-slate-100">
-                  Largest Transactions ({activePeriodLabel})
-                </h2>
-                <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                  {minLargeThreshold > 0
-                    ? `Amounts over ${fmt(minLargeThreshold)}`
-                    : 'All non-zero amounts'}
-                  {onEditTransaction ? ' · Click a row to edit' : ''}
-                </span>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-3">
-                <div className="flex items-center gap-1.5">
-                  <label
-                    htmlFor="largest-tx-threshold"
-                    className="text-xs font-medium text-slate-500 dark:text-slate-400 whitespace-nowrap"
-                  >
-                    Over
-                  </label>
-                  <div className="relative flex items-center">
-                    <span className="pointer-events-none absolute left-2.5 text-xs font-mono text-slate-400">
-                      {currencySymbol}
-                    </span>
-                    <input
-                      id="largest-tx-threshold"
-                      type="number"
-                      min={0}
-                      step={50}
-                      value={minAmountInput}
-                      onChange={(e) => setMinAmountInput(e.target.value)}
-                      aria-label="Minimum transaction amount threshold"
-                      className="w-24 min-h-[32px] pl-6 pr-2 py-1 bg-white dark:bg-[#161D22] border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-mono tabular-nums text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600/30"
-                    />
-                  </div>
-                  {minLargeThreshold !== 500 && (
-                    <button
-                      type="button"
-                      onClick={() => setMinAmountInput('500')}
-                      className="text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:underline whitespace-nowrap"
-                    >
-                      Reset ({currencySymbol}500)
-                    </button>
-                  )}
-                </div>
-
-                <label className="inline-flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300 cursor-pointer whitespace-nowrap">
-                  <input
-                    type="checkbox"
-                    checked={includeExcludedLarge}
-                    onChange={(e) => setIncludeExcludedLarge(e.target.checked)}
-                    className="w-3.5 h-3.5 rounded accent-blue-600 cursor-pointer"
-                  />
-                  <span>Include excluded</span>
-                </label>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 xl:grid-cols-2 gap-3.5">
-              {(
-                [
-                  {
-                    key: 'income',
-                    title: 'Largest Income',
-                    rows: topIncomeTransactions,
-                    emptyMsg:
-                      minLargeThreshold > 0
-                        ? `No income transactions over ${fmt(minLargeThreshold)} in ${activePeriodLabel}.`
-                        : `No income transactions in ${activePeriodLabel}.`,
-                    isIncome: true,
-                  },
-                  {
-                    key: 'expense',
-                    title: 'Largest Expenses',
-                    rows: topExpenseTransactions,
-                    emptyMsg:
-                      minLargeThreshold > 0
-                        ? `No expense transactions over ${fmt(minLargeThreshold)} in ${activePeriodLabel}.`
-                        : `No expense transactions in ${activePeriodLabel}.`,
-                    isIncome: false,
-                  },
-                ] as const
-              ).map((group) => (
-                <div
-                  key={group.key}
-                  className="bg-white dark:bg-[#161D22] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden flex flex-col"
-                >
-                  <div className="px-3.5 py-2.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
-                    <h3 className="font-display font-semibold text-xs sm:text-sm text-slate-900 dark:text-slate-100">
-                      {group.title}
-                    </h3>
-                    <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
-                      {group.rows.length.toLocaleString()} transaction{group.rows.length === 1 ? '' : 's'}
-                    </span>
-                  </div>
-
-                  <div className="overflow-y-auto overflow-x-hidden max-h-[440px] thin-scrollbar">
-                    <table className="w-full table-fixed border-collapse text-xs">
-                      <colgroup>
-                        <col className="w-9" />
-                        <col />
-                        <col className="w-24 sm:w-28" />
-                      </colgroup>
-                      <thead className="sticky top-0 z-10 bg-slate-50 dark:bg-[#13191D] border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 font-medium">
-                        <tr>
-                          <th className="py-2 pl-3.5 pr-1 text-left">#</th>
-                          <th className="py-2 px-2 text-left">Transaction</th>
-                          <th className="py-2 pl-2 pr-3.5 text-right">Amount</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
-                        {group.rows.length === 0 ? (
-                          <tr>
-                            <td
-                              colSpan={3}
-                              className="py-8 text-center text-xs text-slate-500 dark:text-slate-400"
-                            >
-                              {group.emptyMsg}
-                            </td>
-                          </tr>
-                        ) : (
-                          group.rows.map((tx, idx) => {
-                            const cat = tx.categoryId ? categoryMap.get(tx.categoryId) : undefined;
-                            const catLabel = tx.categoryId
-                              ? categoryDisplayNames.get(tx.categoryId) ?? 'Uncategorized'
-                              : 'Uncategorized';
-                            const noteText = tx.notes?.trim();
-
-                            return (
-                              <tr
-                                key={tx.id}
-                                onClick={() => onEditTransaction?.(tx)}
-                                className={`hover:bg-slate-50/80 dark:hover:bg-slate-800/30 transition-colors ${
-                                  onEditTransaction ? 'cursor-pointer' : ''
-                                }`}
-                              >
-                                <td className="py-2 pl-3.5 pr-1 font-mono tabular-nums text-slate-400 align-top">
-                                  {idx + 1}
-                                </td>
-                                <td className="py-2 px-2 align-top min-w-0">
-                                  <p className="text-slate-900 dark:text-slate-100 font-medium break-words leading-snug">
-                                    {tx.description}
-                                  </p>
-                                  <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 mt-0.5 text-[11px]">
-                                    <span className="font-mono tabular-nums text-slate-500 dark:text-slate-400 shrink-0">
-                                      {tx.date}
-                                    </span>
-                                    <span className="text-slate-300 dark:text-slate-700">·</span>
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        onDrillDown({
-                                          title: catLabel,
-                                          subtitle: activePeriodLabel,
-                                          year: activeYear,
-                                          month:
-                                            selectedMonthsArray.length === 1
-                                              ? selectedMonthsArray[0]
-                                              : null,
-                                          months:
-                                            selectedMonthsArray.length > 1
-                                              ? selectedMonthsArray
-                                              : undefined,
-                                          categoryId: tx.categoryId ?? 'uncategorized',
-                                          includeChildren: false,
-                                          flowType:
-                                            !tx.categoryId
-                                              ? tx.amount >= 0
-                                                ? 'income'
-                                                : 'expense'
-                                              : 'all',
-                                          includeExcluded: cat?.type === 'excluded',
-                                        });
-                                      }}
-                                      className={`hover:underline text-left break-words ${
-                                        !tx.categoryId
-                                          ? 'text-orange-600 dark:text-orange-400 font-semibold'
-                                          : cat?.type === 'excluded'
-                                          ? 'text-slate-400 dark:text-slate-500'
-                                          : 'text-slate-600 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400'
-                                      }`}
-                                    >
-                                      {catLabel}
-                                    </button>
-                                  </div>
-                                  {noteText && (
-                                    <p
-                                      title={noteText}
-                                      className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 line-clamp-2 break-words"
-                                    >
-                                      {noteText}
-                                    </p>
-                                  )}
-                                </td>
-                                <td
-                                  className={`py-2 pl-2 pr-3.5 text-right font-mono tabular-nums font-semibold whitespace-nowrap align-top ${
-                                    group.isIncome
-                                      ? 'text-emerald-700 dark:text-emerald-400'
-                                      : 'text-slate-900 dark:text-slate-100'
-                                  }`}
-                                >
-                                  {fmt(tx.amount, true)}
-                                </td>
-                              </tr>
-                            );
-                          })
-                        )}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </section>
+          <OverviewLargestTransactions
+            activeYear={activeYear}
+            activePeriodLabel={activePeriodLabel}
+            selectedMonthsArray={selectedMonthsArray}
+            currency={currency}
+            minAmountInput={minAmountInput}
+            onChangeMinAmountInput={setMinAmountInput}
+            minLargeThreshold={minLargeThreshold}
+            includeExcludedLarge={includeExcludedLarge}
+            onChangeIncludeExcludedLarge={setIncludeExcludedLarge}
+            topIncomeTransactions={topIncomeTransactions}
+            topExpenseTransactions={topExpenseTransactions}
+            categoryMap={categoryMap}
+            categoryDisplayNames={categoryDisplayNames}
+            onDrillDown={onDrillDown}
+            onEditTransaction={onEditTransaction}
+          />
         </>
       )}
     </div>
