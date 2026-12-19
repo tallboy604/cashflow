@@ -123,7 +123,7 @@ function CategoryFlowGroup({
                         <button
                           type="button"
                           onClick={() => onOpenRulesForCategory(parent.id)}
-                          title={`${totalRulesForParent} keyword rule(s) assigned. Click to view.`}
+                          title={`${totalRulesForParent} automation rule(s) assigned. Click to view.`}
                           className="text-[10px] font-medium text-blue-600 dark:text-blue-400 hover:underline inline-flex items-center gap-0.5"
                         >
                           <Sparkles className="w-2.5 h-2.5" />
@@ -146,7 +146,7 @@ function CategoryFlowGroup({
                   <button
                     type="button"
                     onClick={() => onOpenRulesForCategory(parent.id, false)}
-                    title={`Add keyword auto-rule for "${parent.name}"`}
+                    title={`Add automation rule for "${parent.name}"`}
                     className="min-w-[30px] min-h-[30px] flex items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 text-[11px] font-medium"
                   >
                     <Sparkles className="w-3.5 h-3.5" />
@@ -219,7 +219,7 @@ function CategoryFlowGroup({
                             <button
                               type="button"
                               onClick={() => onOpenRulesForCategory(child.id)}
-                              title={`${childRulesCount} keyword rule(s) assigned. Click to view.`}
+                              title={`${childRulesCount} automation rule(s) assigned. Click to view.`}
                               className="text-[10px] font-medium text-blue-600 dark:text-blue-400 hover:underline inline-flex items-center gap-0.5"
                             >
                               <Sparkles className="w-2.5 h-2.5" />
@@ -242,7 +242,7 @@ function CategoryFlowGroup({
                       <button
                         type="button"
                         onClick={() => onOpenRulesForCategory(child.id, false)}
-                        title={`Add keyword auto-rule for "${child.name}"`}
+                        title={`Add automation rule for "${child.name}"`}
                         className="min-w-[28px] min-h-[28px] flex items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
                       >
                         <Sparkles className="w-3 h-3" />

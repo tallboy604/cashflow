@@ -49,6 +49,7 @@ export interface LedgerDocument {
   transactions: Transaction[];
   closedAccounts?: string[];
   accountTypes?: Record<string, AccountType>;
+  darkMode?: boolean;
 }
 
 export interface ParsedImportRow {

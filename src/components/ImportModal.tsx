@@ -799,7 +799,7 @@ export function ImportModal({
                           className="w-4 h-4 rounded accent-blue-600 cursor-pointer shrink-0"
                         />
                         <span>
-                          Also import categories ({xhbParsed.categories.length}) and auto-assign keyword rules ({xhbParsed.rules.length}) from this HomeBank file
+                          Also import categories ({xhbParsed.categories.length}) and auto-assign automation rules ({xhbParsed.rules.length}) from this HomeBank file
                         </span>
                       </label>
                     )}

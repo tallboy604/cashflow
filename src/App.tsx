@@ -4,10 +4,10 @@ import { AnnualReportView, ReportSubTab } from './components/AnnualReportView';
 import { AppSidebar, MobileBottomNav, MobileTopBar, NavTab } from './components/AppNavigation';
 import { AutoCategorizeConfirmModal } from './components/AutoCategorizeConfirmModal';
 import { ConfirmDialog } from './components/ConfirmDialog';
+import { DataFileModal } from './components/DataFileModal';
 import { DrillDownSheet } from './components/DrillDownSheet';
 import { ImportModal } from './components/ImportModal';
-import { SettingsView } from './components/SettingsView';
-import { StorageModal } from './components/StorageModal';
+import { SettingsSubTab, SettingsView } from './components/SettingsView';
 import { TransactionEditorModal } from './components/TransactionEditorModal';
 import { TransactionsView } from './components/TransactionsView';
 import { WelcomeView } from './components/WelcomeView';
@@ -29,7 +29,6 @@ import {
   getAccountTypeLabel,
 } from './utils/defaults';
 import { filterDrillDownTransactions } from './utils/drillDown';
-import { parseHomeBankXhbCategoriesAndRules } from './utils/homebank';
 import {
   createImportHash,
   ImportProgressCallback,
@@ -43,9 +42,10 @@ export default function App() {
   // Navigation & Modals
   const [activeTab, setActiveTab] = useState<NavTab>('report');
   const [reportSubTab, setReportSubTab] = useState<ReportSubTab>('overview');
+  const [settingsSubTab, setSettingsSubTab] = useState<SettingsSubTab>('categories');
   const [reportYear, setReportYear] = useState<number>(() => new Date().getFullYear());
   const [importOpen, setImportOpen] = useState(false);
-  const [storageModalOpen, setStorageModalOpen] = useState(false);
+  const [dataFileModalOpen, setDataFileModalOpen] = useState(false);
   const [editorState, setEditorState] = useState<{
     open: boolean;
     transaction: Transaction | null;
@@ -66,7 +66,8 @@ export default function App() {
   const handleAfterClearStorage = useCallback(() => {
     setDrillDown(null);
     setActiveTab('report');
-    setStorageModalOpen(false);
+    setSettingsSubTab('categories');
+    setDataFileModalOpen(false);
     setConfirmClearStorageOpen(false);
   }, []);
 
@@ -75,7 +76,7 @@ export default function App() {
     showWelcome,
     welcomeNotice,
     isDark,
-    handleToggleDark,
+    handleSetDarkMode,
     ledger,
     undoStack,
     localFileInputRef,
@@ -100,8 +101,8 @@ export default function App() {
     onAfterClearStorage: handleAfterClearStorage,
   });
 
-  const closeStorageModal = useCallback(() => {
-    setStorageModalOpen(false);
+  const closeDataFileModal = useCallback(() => {
+    setDataFileModalOpen(false);
   }, []);
 
   const handleConfirmClearBrowserStorage = async () => {
@@ -340,8 +341,8 @@ export default function App() {
 
   // Rules CRUD
   const handleAddRule = (rule: CategorizationRule) => {
-    updateLedger((prev) => ({ ...prev, rules: [...prev.rules, rule] }), 'Add keyword rule');
-    showToast('Keyword rule added', true);
+    updateLedger((prev) => ({ ...prev, rules: [...prev.rules, rule] }), 'Add automation rule');
+    showToast('Automation rule added', true);
   };
 
   const handleUpdateRule = (rule: CategorizationRule) => {
@@ -350,9 +351,9 @@ export default function App() {
         ...prev,
         rules: prev.rules.map((r) => (r.id === rule.id ? rule : r)),
       }),
-      'Update keyword rule'
+      'Update automation rule'
     );
-    showToast('Keyword rule updated', true);
+    showToast('Automation rule updated', true);
   };
 
   const handleDeleteRule = (ruleId: string) => {
@@ -361,9 +362,9 @@ export default function App() {
         ...prev,
         rules: prev.rules.filter((r) => r.id !== ruleId),
       }),
-      'Delete keyword rule'
+      'Delete automation rule'
     );
-    showToast('Keyword rule deleted', true);
+    showToast('Automation rule deleted', true);
   };
 
   const handleMoveRule = (ruleId: string, direction: 'up' | 'down' | 'top' | 'bottom') => {
@@ -390,7 +391,7 @@ export default function App() {
         ...prev,
         rules: sorted.map((r, i) => ({ ...r, priority: i + 1 })),
       };
-    }, 'Reorder keyword rules');
+    }, 'Reorder automation rules');
   };
 
   const handleApplyRules = (overwriteExisting = false): number => {
@@ -443,7 +444,7 @@ export default function App() {
         rules: nextRules,
         transactions: applied.updated,
       }),
-      'Create keyword rule'
+      'Create automation rule'
     );
     showToast(`Rule saved (${applied.matchedCount} additional matched)`, true);
   };
@@ -487,20 +488,6 @@ export default function App() {
       };
     }, 'Delete category');
     showToast('Category removed', true);
-  };
-
-  const handleImportHomeBankFile = async (file: File) => {
-    try {
-      const xmlText = await file.text();
-      const parsed = parseHomeBankXhbCategoriesAndRules(xmlText);
-      setPendingConfigUpdate({
-        sourceLabel: file.name,
-        categories: parsed.categories,
-        rules: parsed.rules,
-      });
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Unable to parse HomeBank .xhb file.');
-    }
   };
 
   const handleRequestRestoreDefaults = () => {
@@ -710,7 +697,7 @@ export default function App() {
         type="file"
         accept=".ccf.json"
         className="hidden"
-        onChange={(e) => void handleLocalFileInputChange(e, closeStorageModal)}
+        onChange={(e) => void handleLocalFileInputChange(e, closeDataFileModal)}
       />
 
       {isHydratingStorage || showWelcome ? (
@@ -718,7 +705,7 @@ export default function App() {
           isHydratingStorage={isHydratingStorage}
           isLoadingFile={isFileBusy}
           notice={welcomeNotice}
-          onLoadFromFile={() => void requestLoadFromFile(closeStorageModal)}
+          onLoadFromFile={() => void requestLoadFromFile(closeDataFileModal)}
           onGetStarted={handleGetStarted}
         />
       ) : (
@@ -732,14 +719,12 @@ export default function App() {
             isFileBusy={isFileBusy}
             localFileName={localFileName}
             hasUnsavedFileChanges={hasUnsavedFileChanges}
-            isDark={isDark}
             onAddExpense={() => setEditorState({ open: true, transaction: null, title: 'New Expense' })}
             onOpenImport={() => setImportOpen(true)}
             onUndo={handleUndo}
-            onRequestLoadFromFile={() => void requestLoadFromFile(closeStorageModal)}
+            onRequestLoadFromFile={() => void requestLoadFromFile(closeDataFileModal)}
             onSaveToLocalFile={() => void handleSaveToLocalFile(undefined, false)}
-            onOpenStorageModal={() => setStorageModalOpen(true)}
-            onToggleDark={handleToggleDark}
+            onOpenDataFileModal={() => setDataFileModalOpen(true)}
           />
 
           <div className="flex-1 lg:pl-56 flex flex-col min-w-0">
@@ -747,12 +732,10 @@ export default function App() {
               undoCount={undoStack.length}
               lastUndoLabel={lastUndoLabel}
               hasUnsavedFileChanges={hasUnsavedFileChanges}
-              isDark={isDark}
               onUndo={handleUndo}
               onAddExpense={() => setEditorState({ open: true, transaction: null, title: 'New Expense' })}
               onOpenImport={() => setImportOpen(true)}
-              onOpenStorageModal={() => setStorageModalOpen(true)}
-              onToggleDark={handleToggleDark}
+              onOpenDataFileModal={() => setDataFileModalOpen(true)}
             />
 
             <main className="flex-1 w-full max-w-[1600px] mx-auto px-3 sm:px-4 lg:px-5 py-3.5 pb-20 lg:pb-6 space-y-3.5">
@@ -822,6 +805,19 @@ export default function App() {
                   closedAccounts={closedAccountsList}
                   accountTypes={accountTypesMap}
                   currency={ledger.currency}
+                  ledger={ledger}
+                  browserSavedAt={browserSavedAt}
+                  isFileBusy={isFileBusy}
+                  isDark={isDark}
+                  onSetDarkMode={handleSetDarkMode}
+                  onRequestClearBrowserStorage={() => setConfirmClearStorageOpen(true)}
+                  onChangeCurrency={(currency) => {
+                    updateLedger(
+                      (prev) => ({ ...prev, currency }),
+                      `Change currency to ${currency}`
+                    );
+                    showToast(`Currency changed to ${currency}`, true);
+                  }}
                   onAddCategory={handleAddCategory}
                   onUpdateCategory={handleUpdateCategory}
                   onDeleteCategory={handleDeleteCategory}
@@ -830,11 +826,12 @@ export default function App() {
                   onDeleteRule={handleDeleteRule}
                   onMoveRule={handleMoveRule}
                   onApplyRules={handleApplyRules}
-                  onImportHomeBankFile={handleImportHomeBankFile}
                   onRestoreDefaults={handleRequestRestoreDefaults}
                   onRenameAccount={handleRenameAccount}
                   onSetAccountType={handleSetAccountType}
                   onToggleAccountClosed={handleToggleAccountClosed}
+                  subTab={settingsSubTab}
+                  onSelectSubTab={setSettingsSubTab}
                   onViewAccountTransactions={(account) => {
                     setActiveTab('transactions');
                     setDrillDown({
@@ -906,36 +903,27 @@ export default function App() {
             }}
           />
 
-          <StorageModal
-            open={storageModalOpen}
-            browserSavedAt={browserSavedAt}
+          <DataFileModal
+            open={dataFileModalOpen}
             localFileName={localFileName}
             localFileSavedAt={localFileSavedAt}
             hasLocalFileHandle={Boolean(localFileHandle)}
             hasUnsavedFileChanges={hasUnsavedFileChanges}
             isFileBusy={isFileBusy}
             ledger={ledger}
-            onClose={() => setStorageModalOpen(false)}
-            onLoadFromFile={() => void requestLoadFromFile(closeStorageModal)}
+            onClose={closeDataFileModal}
+            onLoadFromFile={() => void requestLoadFromFile(closeDataFileModal)}
             onSaveToFile={handleSaveToLocalFile}
-            onRequestClearBrowserStorage={() => {
-              setStorageModalOpen(false);
-              setConfirmClearStorageOpen(true);
-            }}
-            onChangeCurrency={(currency) => {
-              updateLedger((prev) => ({ ...prev, currency }), `Change currency to ${currency}`);
-              showToast(`Currency changed to ${currency}`, true);
-            }}
           />
 
           <ConfirmDialog
             open={confirmClearStorageOpen}
             title="Clear all browser storage?"
-            description="This removes your saved ledger, categories, keyword rules, and preferences from this browser. Any CCF Data Files (.ccf.json) saved on your computer will remain untouched."
+            description="This removes your saved ledger, categories, automation rules, and preferences from this browser. Any CCF Data Files (.ccf.json) saved on your computer will remain untouched."
             details={[
               `${ledger.transactions.length.toLocaleString()} transaction(s) in browser`,
               `${ledger.categories.length} category entries`,
-              `${ledger.rules.length} keyword rule(s)`,
+              `${ledger.rules.length} automation rule(s)`,
             ]}
             confirmLabel="Clear Browser Storage"
             destructive
@@ -962,7 +950,7 @@ export default function App() {
               pendingConfigUpdate
                 ? [
                     `${pendingConfigUpdate.categories.length} category entries`,
-                    `${pendingConfigUpdate.rules.length} keyword rules`,
+                    `${pendingConfigUpdate.rules.length} automation rules`,
                     `${ledger.transactions.length} existing transaction(s) preserved`,
                   ]
                 : undefined

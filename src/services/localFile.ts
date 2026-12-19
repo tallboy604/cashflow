@@ -39,6 +39,7 @@ export function normalizeLedgerDocument(raw: unknown): LedgerDocument {
       }
       return normalized;
     })(),
+    ...(typeof obj.darkMode === 'boolean' ? { darkMode: obj.darkMode } : {}),
   };
 }
 

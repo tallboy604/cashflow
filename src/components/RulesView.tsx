@@ -7,6 +7,7 @@ import {
   Check,
   Pencil,
   Plus,
+  RotateCcw,
   Search,
   Sparkles,
   Trash2,
@@ -23,7 +24,6 @@ import { expandCategoryIdsWithDescendants } from '../utils/categories';
 import { compileRule, doesPreparedRuleMatch, PreparedRule } from '../utils/categorizer';
 import { buildCategoryDisplayNameMap, generateId } from '../utils/defaults';
 import { CategorySelect } from './CategorySelect';
-import { HomeBankConfigActions } from './HomeBankConfigActions';
 
 export interface RulesViewProps {
   rules: CategorizationRule[];
@@ -34,8 +34,7 @@ export interface RulesViewProps {
   onDeleteRule: (ruleId: string) => void;
   onMoveRule: (ruleId: string, direction: 'up' | 'down' | 'top' | 'bottom') => void;
   onApplyRules: (overwriteExisting: boolean) => number;
-  onImportHomeBankFile: (file: File) => void;
-  onRestoreDefaults: () => void;
+  onRestoreDefaults?: () => void;
   embedded?: boolean;
   prefillCategoryId?: string | null;
   filterCategoryId?: string | null;
@@ -51,7 +50,6 @@ export function RulesView({
   onDeleteRule,
   onMoveRule,
   onApplyRules,
-  onImportHomeBankFile,
   onRestoreDefaults,
   embedded = false,
   prefillCategoryId = null,
@@ -222,7 +220,7 @@ export function RulesView({
     const count = onApplyRules(overwrite);
     setApplyFeedback(
       count > 0
-        ? `Updated ${count} transaction(s) using your active keyword rules.`
+        ? `Updated ${count} transaction(s) using your active automation rules.`
         : 'No additional transactions matched your active rules.'
     );
   };
@@ -264,7 +262,7 @@ export function RulesView({
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
           <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
             <h1 className="font-display font-bold text-xl text-slate-900 dark:text-slate-50 tracking-tight">
-              Keyword Rules
+              Automation Rules
             </h1>
             <span className="text-xs text-slate-500 dark:text-slate-400">
               Evaluated top to bottom across {sortedRules.length} rules
@@ -272,10 +270,16 @@ export function RulesView({
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
-            <HomeBankConfigActions
-              onImportHomeBankFile={onImportHomeBankFile}
-              onRestoreDefaults={onRestoreDefaults}
-            />
+            {onRestoreDefaults && (
+              <button
+                type="button"
+                onClick={onRestoreDefaults}
+                className="min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-medium bg-white dark:bg-[#161D22] border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                Load Defaults
+              </button>
+            )}
             <button
               type="button"
               disabled={transactions.length === 0}
@@ -298,7 +302,7 @@ export function RulesView({
       ) : (
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Evaluated top to bottom across {sortedRules.length} keyword rules
+            Evaluated top to bottom across {sortedRules.length} automation rules
           </p>
           <div className="flex flex-wrap items-center gap-1.5">
             <button
@@ -335,7 +339,7 @@ export function RulesView({
       >
         <div className="flex items-center justify-between">
           <h2 className="font-display font-semibold text-sm text-slate-900 dark:text-slate-100">
-            New Keyword Rule
+            New Automation Rule
           </h2>
           {keyword.trim() && (
             <span className="text-xs font-medium text-blue-600 dark:text-blue-400">
@@ -428,7 +432,7 @@ export function RulesView({
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Filter rules by keyword or category..."
-                aria-label="Filter keyword rules"
+                aria-label="Filter automation rules"
                 className="w-full min-h-[34px] pl-8.5 pr-3 py-1 bg-slate-50 dark:bg-[#1B2329] border border-slate-200 dark:border-slate-700 rounded-lg text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600/30"
               />
             </div>
@@ -455,8 +459,8 @@ export function RulesView({
         {filteredRules.length === 0 ? (
           <div className="p-8 text-center text-sm text-slate-500 dark:text-slate-400">
             {sortedRules.length === 0
-              ? 'No keyword rules yet. Add one above to automate transaction categorization.'
-              : 'No keyword rules match your current filter.'}
+              ? 'No automation rules yet. Add one above to automate transaction categorization.'
+              : 'No automation rules match your current filter.'}
           </div>
         ) : (
           <div className="divide-y divide-slate-100 dark:divide-slate-800/80">

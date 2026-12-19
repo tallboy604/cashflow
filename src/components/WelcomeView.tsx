@@ -33,7 +33,7 @@ const KEY_BENEFITS = [
   {
     num: '01.',
     title: 'Fast & easy data import and categorization',
-    body: 'Import QFX, CSV, and HomeBank (.xhb) statements with automatic duplicate detection and keyword rules that classify transactions in seconds.',
+    body: 'Import QFX, CSV, and HomeBank (.xhb) statements with automatic duplicate detection and automation rules that classify transactions in seconds.',
   },
   {
     num: '02.',
@@ -66,7 +66,7 @@ const HOW_TO_USE_STEPS = [
   {
     num: '03.',
     title: 'Categorize your transactions',
-    body: 'Run automatic keyword rules or quickly assign parent categories and subcategories inline.',
+    body: 'Run automation rules or quickly assign parent categories and subcategories inline.',
   },
   {
     num: '04.',
@@ -174,7 +174,7 @@ export function WelcomeView({
               See where your money goes across every account and year.
             </h1>
             <p className="text-[15px] text-slate-600 dark:text-slate-300 leading-relaxed max-w-lg">
-              Import bank and credit transactions data, auto-categorize transactions with keyword rules, explore cashflow reports, and keep everything privately on your own device (mobile, tablet, and/or desktop!).
+              Import bank and credit transactions data, auto-categorize transactions with automation rules, explore cashflow reports, and keep everything privately on your own device (mobile, tablet, and/or desktop!).
             </p>
 
             <div className="pt-1 space-y-2.5 max-w-sm">
@@ -435,7 +435,7 @@ export function WelcomeView({
                 Portable CCF Data File (.ccf.json)
               </h3>
               <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-                Open and back up your readable CCF Data File using your computer&apos;s standard file selector dialog—no login, no server database, and your categories, keyword rules, closed accounts, and account types all travel together in one <span className="font-mono text-xs">.ccf.json</span> file.
+                Open and back up your readable CCF Data File using your computer&apos;s standard file selector dialog—no login, no server database, and your categories, automation rules, closed accounts, and account types all travel together in one <span className="font-mono text-xs">.ccf.json</span> file.
               </p>
             </div>
           </div>

@@ -182,7 +182,7 @@ export function AutoCategorizeConfirmModal({
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                 {preview.matchedCount > 0
                   ? `${preview.matchedCount.toLocaleString()} of ${preview.uncategorizedCount.toLocaleString()} uncategorized transaction(s) matched across ${preview.categoryGroups.length} ${preview.categoryGroups.length === 1 ? 'category' : 'categories'}.`
-                  : `Checked ${preview.uncategorizedCount.toLocaleString()} uncategorized transaction(s) against your active keyword rules.`}
+                  : `Checked ${preview.uncategorizedCount.toLocaleString()} uncategorized transaction(s) against your active automation rules.`}
               </p>
             </div>
           </div>
@@ -251,7 +251,7 @@ export function AutoCategorizeConfirmModal({
                 No uncategorized transactions matched your active rules
               </p>
               <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">
-                Add or update keyword rules in the Keyword Rules tab, or categorize remaining entries directly in Transactions.
+                Add or update automation rules in the Automation Rules tab, or categorize remaining entries directly in Transactions.
               </p>
             </div>
           ) : viewMode === 'categories' ? (

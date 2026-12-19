@@ -60,6 +60,7 @@ export function useLedgerPersistence({
   const showWelcomeRef = useRef<boolean>(showWelcome);
   const autoSaveTimerRef = useRef<number | null>(null);
   const hasPendingAutoSaveRef = useRef(false);
+  const isDarkRef = useRef<boolean>(isDark);
 
   useEffect(() => {
     ledgerRef.current = ledger;
@@ -78,16 +79,50 @@ export function useLedgerPersistence({
   ]);
 
   useEffect(() => {
+    isDarkRef.current = isDark;
     document.documentElement.classList.toggle('dark', isDark);
   }, [isDark]);
 
-  const handleToggleDark = useCallback(() => {
-    setIsDark((prev) => {
-      const next = !prev;
+  const updateLedger = useCallback(
+    (updater: (prev: LedgerDocument) => LedgerDocument, label = 'Edit ledger') => {
+      const prev = ledgerRef.current;
+      const nextBody = updater(prev);
+      if (nextBody === prev) return;
+      const next: LedgerDocument = {
+        ...nextBody,
+        updatedAt: new Date().toISOString(),
+      };
+      const nextStack = [
+        ...undoStackRef.current.slice(-(MAX_UNDO_HISTORY - 1)),
+        { snapshot: prev, label },
+      ];
+      ledgerRef.current = next;
+      undoStackRef.current = nextStack;
+      hasUnsavedFileChangesRef.current = true;
+      setLedger(next);
+      setUndoStack(nextStack);
+      setHasUnsavedFileChanges(true);
+    },
+    []
+  );
+
+  const handleSetDarkMode = useCallback(
+    (next: boolean) => {
+      if (isDarkRef.current === next && ledgerRef.current.darkMode === next) return;
+      isDarkRef.current = next;
+      setIsDark(next);
       saveStoredTheme(next);
-      return next;
-    });
-  }, []);
+      updateLedger(
+        (prev) => (prev.darkMode === next ? prev : { ...prev, darkMode: next }),
+        next ? 'Switch to dark mode' : 'Switch to light mode'
+      );
+    },
+    [updateLedger]
+  );
+
+  const handleToggleDark = useCallback(() => {
+    handleSetDarkMode(!isDarkRef.current);
+  }, [handleSetDarkMode]);
 
   // Hydrate ledger from browser storage on startup so refresh/restart resumes seamlessly
   useEffect(() => {
@@ -108,6 +143,11 @@ export function useLedgerPersistence({
           setLocalFileSavedAt(stored.localFileSavedAt);
           setHasUnsavedFileChanges(stored.hasUnsavedFileChanges);
           setBrowserSavedAt(stored.browserSavedAt);
+          if (typeof stored.ledger.darkMode === 'boolean') {
+            isDarkRef.current = stored.ledger.darkMode;
+            setIsDark(stored.ledger.darkMode);
+            saveStoredTheme(stored.ledger.darkMode);
+          }
           setShowWelcome(false);
         } else {
           setShowWelcome(true);
@@ -234,6 +274,7 @@ export function useLedgerPersistence({
       setBrowserSavedAt(null);
       setStorageError(null);
       setWelcomeNotice(null);
+      isDarkRef.current = false;
       setIsDark(false);
       setShowWelcome(true);
       onAfterClearStorage?.();
@@ -277,6 +318,11 @@ export function useLedgerPersistence({
       setLocalFileName(result.fileName);
       setLocalFileSavedAt(null);
       setHasUnsavedFileChanges(false);
+      if (typeof result.ledger.darkMode === 'boolean') {
+        isDarkRef.current = result.ledger.darkMode;
+        setIsDark(result.ledger.darkMode);
+        saveStoredTheme(result.ledger.darkMode);
+      }
 
       setWelcomeNotice(null);
       setStorageError(null);
@@ -371,7 +417,10 @@ export function useLedgerPersistence({
       setIsFileBusy(true);
       setStorageError(null);
       try {
-        const snapshotToSave = ledgerRef.current;
+        const snapshotToSave: LedgerDocument =
+          typeof ledgerRef.current.darkMode === 'boolean'
+            ? ledgerRef.current
+            : { ...ledgerRef.current, darkMode: isDarkRef.current };
         const suggested = customFileName || localFileName || DEFAULT_LEDGER_FILENAME;
         const result = await saveLedgerToLocalFile(snapshotToSave, {
           fileHandle: localFileHandle,
@@ -407,29 +456,6 @@ export function useLedgerPersistence({
     [localFileHandle, localFileName, persistNowToBrowser, showToast]
   );
 
-  const updateLedger = useCallback(
-    (updater: (prev: LedgerDocument) => LedgerDocument, label = 'Edit ledger') => {
-      const prev = ledgerRef.current;
-      const nextBody = updater(prev);
-      if (nextBody === prev) return;
-      const next: LedgerDocument = {
-        ...nextBody,
-        updatedAt: new Date().toISOString(),
-      };
-      const nextStack = [
-        ...undoStackRef.current.slice(-(MAX_UNDO_HISTORY - 1)),
-        { snapshot: prev, label },
-      ];
-      ledgerRef.current = next;
-      undoStackRef.current = nextStack;
-      hasUnsavedFileChangesRef.current = true;
-      setLedger(next);
-      setUndoStack(nextStack);
-      setHasUnsavedFileChanges(true);
-    },
-    []
-  );
-
   const handleUndo = useCallback(() => {
     const stack = undoStackRef.current;
     if (stack.length === 0) return;
@@ -442,6 +468,11 @@ export function useLedgerPersistence({
     setUndoStack(nextStack);
     setLedger(entry.snapshot);
     setHasUnsavedFileChanges(unsaved);
+    if (typeof entry.snapshot.darkMode === 'boolean') {
+      isDarkRef.current = entry.snapshot.darkMode;
+      setIsDark(entry.snapshot.darkMode);
+      saveStoredTheme(entry.snapshot.darkMode);
+    }
     showToast(`Undid: ${entry.label}`);
   }, [showToast]);
 
@@ -479,6 +510,7 @@ export function useLedgerPersistence({
     showWelcome,
     welcomeNotice,
     isDark,
+    handleSetDarkMode,
     handleToggleDark,
     ledger,
     undoStack,
