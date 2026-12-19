@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronDown,
   ChevronRight,
@@ -56,14 +56,23 @@ export function CategoryAveragesComparisonView({
   );
 
   const [selectedPriorYears, setSelectedPriorYears] = useState<number[]>(() =>
-    priorAvailableYears.slice(0, 1)
+    priorAvailableYears.slice(0, 2)
   );
+  const prevFocusYearRef = useRef<number>(focusYear);
 
   useEffect(() => {
+    const focusChanged = prevFocusYearRef.current !== focusYear;
+    prevFocusYearRef.current = focusYear;
+
+    if (focusChanged) {
+      setSelectedPriorYears(priorAvailableYears.slice(0, 2));
+      return;
+    }
+
     setSelectedPriorYears((prev) => {
-      const valid = prev.filter((y) => y < focusYear);
+      const valid = prev.filter((y) => priorAvailableYears.includes(y));
       if (valid.length === 0 && priorAvailableYears.length > 0) {
-        return priorAvailableYears.slice(0, 1);
+        return priorAvailableYears.slice(0, 2);
       }
       return valid;
     });

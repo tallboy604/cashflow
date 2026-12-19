@@ -174,7 +174,7 @@ export function WelcomeView({
               See where your money goes across every account and year.
             </h1>
             <p className="text-[15px] text-slate-600 dark:text-slate-300 leading-relaxed max-w-lg">
-              Import bank QFX, WealthSimple CSV, and HomeBank (.xhb) statements, auto-categorize transactions with keyword rules, explore four cashflow reports with PDF export, and keep everything privately on your own device.
+              Import bank and credit transactions data, auto-categorize transactions with keyword rules, explore cashflow reports, and keep everything privately on your own device (mobile, tablet, and/or desktop!).
             </p>
 
             <div className="pt-1 space-y-2.5 max-w-sm">
@@ -194,7 +194,7 @@ export function WelcomeView({
                 className="w-full min-h-[44px] px-5 py-2.5 rounded-xl bg-white dark:bg-[#161D22] hover:bg-slate-50 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 font-medium text-sm inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-50 cursor-pointer"
               >
                 <FolderOpen className="w-4 h-4 text-blue-600 dark:text-blue-400" />
-                <span>{isLoadingFile ? 'Loading file…' : 'Load ledger from file…'}</span>
+                <span>{isLoadingFile ? 'Loading file…' : 'Load existing data file'}</span>
               </button>
 
               {notice && (
@@ -207,7 +207,7 @@ export function WelcomeView({
               )}
 
               <p className="text-xs text-slate-500 dark:text-slate-400 pt-0.5 leading-relaxed">
-                No app to install or account required. Everything stays in your browser storage and portable CCF Data File (.ccf.json) backups.
+                No app to install or account required. Everything stays on your own device!
               </p>
             </div>
           </div>
@@ -263,11 +263,11 @@ export function WelcomeView({
             </p>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-stretch">
             {KEY_BENEFITS.map((benefit) => (
               <div
                 key={benefit.num}
-                className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-2"
+                className="bg-white dark:bg-[#161D22] border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-2 flex flex-col"
               >
                 <p className="text-xs font-mono tabular-nums text-blue-600 dark:text-blue-400">
                   {benefit.num}
@@ -286,9 +286,9 @@ export function WelcomeView({
         {/* How to Use */}
         <section
           id="how-to-use"
-          className="py-12 sm:py-16 border-t border-slate-200/80 dark:border-slate-800/80 grid lg:grid-cols-12 gap-8 lg:gap-12 items-start"
+          className="py-12 sm:py-16 border-t border-slate-200/80 dark:border-slate-800/80 space-y-8"
         >
-          <div className="lg:col-span-4 space-y-2.5 lg:sticky lg:top-24">
+          <div className="max-w-2xl space-y-2">
             <h2 className="font-display font-bold text-2xl sm:text-3xl tracking-tight text-slate-900 dark:text-slate-50 [text-wrap:balance]">
               How to use
             </h2>
@@ -297,41 +297,47 @@ export function WelcomeView({
             </p>
           </div>
 
-          <ol className="lg:col-span-8 divide-y divide-slate-200/80 dark:divide-slate-800/80 border-t border-b border-slate-200/80 dark:border-slate-800/80">
+          <ol className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-stretch">
             {HOW_TO_USE_STEPS.map((step) => (
-              <li key={step.num} className="py-5 flex items-start gap-4 sm:gap-6">
-                <span className="font-mono tabular-nums text-sm font-semibold text-blue-600 dark:text-blue-400 pt-0.5 shrink-0">
+              <li
+                key={step.num}
+                className="bg-white dark:bg-[#161D22] border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-2 flex flex-col"
+              >
+                <span className="font-mono tabular-nums text-xs font-semibold text-blue-600 dark:text-blue-400">
                   {step.num}
                 </span>
-                <div className="space-y-1">
-                  <h3 className="font-display font-semibold text-base text-slate-900 dark:text-slate-100">
-                    {step.title}
-                  </h3>
-                  <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-                    {step.body}
-                  </p>
-                </div>
-              </li>
-            ))}
-
-            <li className="py-3 pl-10 sm:pl-12 text-sm font-mono tracking-widest text-slate-400 dark:text-slate-500 select-none" aria-hidden="true">
-              …
-            </li>
-
-            <li className="py-5 flex items-start gap-4 sm:gap-6">
-              <span className="font-mono tabular-nums text-sm font-semibold text-emerald-600 dark:text-emerald-400 pt-0.5 shrink-0">
-                05.
-              </span>
-              <div className="space-y-1">
-                <h3 className="font-display font-semibold text-base text-slate-900 dark:text-slate-50">
-                  Profit / FIRE
+                <h3 className="font-display font-semibold text-base leading-snug text-slate-900 dark:text-slate-100">
+                  {step.title}
                 </h3>
                 <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-                  Spot what moves the needle, raise your savings rate, and stay on track toward financial independence.
+                  {step.body}
                 </p>
-              </div>
-            </li>
+              </li>
+            ))}
           </ol>
+
+          <div className="flex flex-col sm:flex-row sm:items-center justify-center gap-2 sm:gap-3 pt-1 text-center sm:text-left">
+            <span
+              className="text-sm font-mono tracking-widest text-slate-400 dark:text-slate-500 select-none"
+              aria-hidden="true"
+            >
+              …
+            </span>
+            <p className="text-sm text-slate-700 dark:text-slate-300">
+              <span className="font-mono tabular-nums font-semibold text-emerald-600 dark:text-emerald-400 mr-1.5">
+                05.
+              </span>
+              <span className="font-display font-semibold text-slate-900 dark:text-slate-50">
+                Profit / FIRE
+              </span>
+              <span className="text-slate-400 dark:text-slate-500 mx-1.5" aria-hidden="true">
+                ·
+              </span>
+              <span className="text-slate-600 dark:text-slate-400">
+                Spot what moves the needle, raise your savings rate, and stay on track toward financial independence.
+              </span>
+            </p>
+          </div>
         </section>
 
         {/* Detailed Sample Screenshot Tour */}
@@ -446,7 +452,7 @@ export function WelcomeView({
                 className="min-h-[40px] px-4 py-2 rounded-xl bg-white dark:bg-[#161D22] hover:bg-slate-50 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 font-medium text-sm inline-flex items-center gap-2 transition-colors disabled:opacity-50 cursor-pointer"
               >
                 <FolderOpen className="w-4 h-4 text-blue-600 dark:text-blue-400" />
-                <span>Load from file…</span>
+                <span>{isLoadingFile ? 'Loading file…' : 'Load existing data file'}</span>
               </button>
               <button
                 type="button"

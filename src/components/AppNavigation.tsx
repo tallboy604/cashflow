@@ -1,7 +1,7 @@
 import {
   BarChart3,
+  Database,
   FileInput,
-  FileText,
   FolderOpen,
   ListFilter,
   Moon,
@@ -186,7 +186,7 @@ export function AppSidebar({
             onClick={onOpenStorageModal}
             className="flex-1 min-h-[34px] px-2.5 py-1.5 rounded-xl text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2 truncate transition-colors"
           >
-            <FileText className="w-3.5 h-3.5 shrink-0" />
+            <Database className="w-3.5 h-3.5 shrink-0" />
             <span className="truncate">{localFileName ?? 'CCF Data File & Storage'}</span>
           </button>
           <button
@@ -286,7 +286,7 @@ export function MobileTopBar({
               : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
           }`}
         >
-          <FileText className="w-4 h-4" />
+          <Database className="w-4 h-4" />
         </button>
         <button
           type="button"
