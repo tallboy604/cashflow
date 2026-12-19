@@ -23,6 +23,7 @@ import { CategoryPieChart } from './CategoryPieChart';
 import { OverviewLargestTransactions } from './OverviewLargestTransactions';
 import { ReportActionsBar } from './ReportActionsBar';
 import { ReportEmptyState } from './ReportEmptyState';
+import { SubpageTabs } from './SubpageTabs';
 
 export type ReportSubTab =
   | 'overview'
@@ -34,28 +35,28 @@ const REPORT_TABS = [
   {
     id: 'overview' as const,
     label: 'Overview',
-    hint: 'KPIs & monthly totals',
+    shortLabel: 'Overview',
     icon: BarChart3,
     getDescription: (year: number) => `Overview, KPIs & largest transactions in ${year}`,
   },
   {
     id: 'category-month' as const,
     label: 'Category Cashflow',
-    hint: 'Matrix & monthly bars',
+    shortLabel: 'Categories',
     icon: Table2,
     getDescription: (year: number) => `Category cashflow across months in ${year}`,
   },
   {
     id: 'account-month' as const,
     label: 'Account Cashflow',
-    hint: 'Types, Cr/Dr & charts',
+    shortLabel: 'Accounts',
     icon: Landmark,
     getDescription: (year: number) => `Account cashflow across months in ${year}`,
   },
   {
     id: 'comparison' as const,
     label: 'YoY Comparison',
-    hint: 'Multi-year averages',
+    shortLabel: 'YoY',
     icon: GitCompare,
     getDescription: (year: number) => `Year-over-year monthly category averages for ${year}`,
   },
@@ -409,59 +410,18 @@ export function AnnualReportView({
   }
 
   return (
-    <div className="space-y-3.5">
-      <div>
+    <div className="space-y-3">
+      <div className="space-y-1.5">
         <h1 className="font-display font-bold text-xl text-slate-900 dark:text-slate-50 tracking-tight">
           Reports
         </h1>
+        <SubpageTabs
+          ariaLabel="Select report view"
+          tabs={REPORT_TABS}
+          activeId={currentSubTab}
+          onSelect={setSubTab}
+        />
       </div>
-
-      <nav
-        aria-label="Select report view"
-        className="bg-white dark:bg-[#161D22] border border-slate-200 dark:border-slate-800 rounded-xl p-1 sm:p-1.5 grid grid-cols-2 lg:grid-cols-4 gap-1 sm:gap-1.5 shadow-2xs"
-      >
-        {REPORT_TABS.map((tab) => {
-          const Icon = tab.icon;
-          const isActive = currentSubTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              aria-current={isActive ? 'page' : undefined}
-              onClick={() => setSubTab(tab.id)}
-              className={`min-h-[38px] sm:min-h-[46px] px-2 sm:px-2.5 py-1.5 rounded-lg text-left flex items-center gap-1.5 sm:gap-2.5 transition-all cursor-pointer ${
-                isActive
-                  ? 'bg-blue-600 text-white shadow-xs'
-                  : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100/80 dark:hover:bg-slate-800/70'
-              }`}
-            >
-              <span
-                className={`w-6 h-6 sm:w-7 sm:h-7 rounded-md sm:rounded-lg flex items-center justify-center shrink-0 transition-colors ${
-                  isActive
-                    ? 'bg-white/20 text-white'
-                    : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
-                }`}
-              >
-                <Icon className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="block font-display text-xs sm:text-[13px] font-semibold leading-tight truncate">
-                  {tab.label}
-                </span>
-                <span
-                  className={`hidden sm:block text-[11px] leading-tight mt-0.5 truncate ${
-                    isActive ? 'text-blue-100' : 'text-slate-500 dark:text-slate-400'
-                  }`}
-                >
-                  {tab.hint}
-                </span>
-              </span>
-            </button>
-          );
-        })}
-      </nav>
-
-      <div className="pt-0.5 border-t border-slate-200/70 dark:border-slate-800/70" />
 
       {/* Active Report Name & Description */}
       <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
