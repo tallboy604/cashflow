@@ -13,6 +13,7 @@ interface CategorySelectProps {
   highlightUncategorized?: boolean;
   className?: string;
   ariaLabel?: string;
+  autoFocus?: boolean;
 }
 
 interface GroupedFlowSection {
@@ -38,6 +39,7 @@ export const CategorySelect = React.memo(function CategorySelect({
   highlightUncategorized = false,
   className = '',
   ariaLabel = 'Select category',
+  autoFocus = false,
 }: CategorySelectProps) {
   const groupedSections = useMemo<GroupedFlowSection[]>(() => {
     return FLOW_SECTIONS.map((sec) => {
@@ -63,6 +65,7 @@ export const CategorySelect = React.memo(function CategorySelect({
     <select
       id={id}
       aria-label={ariaLabel}
+      autoFocus={autoFocus}
       value={value ?? ''}
       onChange={(e) => onChange(e.target.value === '' ? null : e.target.value)}
       className={`border rounded-xl px-3 py-2 text-sm bg-white dark:bg-[#1B2329] border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-600/30 focus:border-blue-600 dark:focus:border-blue-400 transition-colors ${
