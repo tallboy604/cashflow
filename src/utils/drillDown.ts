@@ -66,6 +66,9 @@ export function filterDrillDownTransactions(
         if (acctName !== targetAccount) return false;
       }
 
+      if (drillDown.amountSign === 'positive' && tx.amount < 0) return false;
+      if (drillDown.amountSign === 'negative' && tx.amount >= 0) return false;
+
       const cat = tx.categoryId ? catMap.get(tx.categoryId) : undefined;
 
       if (drillDown.categoryId === 'uncategorized') {

@@ -234,6 +234,8 @@ export function AccountSummaryView({
     grandTotal,
     totalInflows,
     totalOutflows,
+    creditTxCount,
+    debitTxCount,
     activeAccountCount,
   } = useMemo(() => {
     const byAccount = new Map<string, AccountMatrixRow>();
@@ -261,6 +263,8 @@ export function AccountSummaryView({
     let totIn = 0;
     let totOut = 0;
     let netAll = 0;
+    let creditCount = 0;
+    let debitCount = 0;
 
     for (let i = 0; i < yearTransactions.length; i += 1) {
       const tx = yearTransactions[i];
@@ -288,11 +292,13 @@ export function AccountSummaryView({
           row.inflows += tx.amount;
           mCredits[monthIdx] += tx.amount;
           totIn += tx.amount;
+          creditCount += 1;
         } else {
           row.monthDebits[monthIdx] += -tx.amount;
           row.outflows += -tx.amount;
           mDebits[monthIdx] += -tx.amount;
           totOut += -tx.amount;
+          debitCount += 1;
         }
 
         mTotals[monthIdx] += tx.amount;
@@ -325,6 +331,8 @@ export function AccountSummaryView({
       grandTotal: netAll,
       totalInflows: totIn,
       totalOutflows: totOut,
+      creditTxCount: creditCount,
+      debitTxCount: debitCount,
       activeAccountCount: activeCount,
     };
   }, [yearTransactions, allAccounts, excludedCategoryIds, accountTypes]);
@@ -373,6 +381,30 @@ export function AccountSummaryView({
       month: monthIdx,
       flowType: 'all',
       includeExcluded: true,
+    });
+  };
+
+  const openAllAccountsCreditsDrillDown = () => {
+    onDrillDown({
+      title: 'All Accounts',
+      subtitle: `${selectedYear} Credits / Inflows`,
+      year: selectedYear,
+      month: null,
+      flowType: 'all',
+      amountSign: 'positive',
+      includeExcluded: false,
+    });
+  };
+
+  const openAllAccountsDebitsDrillDown = () => {
+    onDrillDown({
+      title: 'All Accounts',
+      subtitle: `${selectedYear} Debits / Outflows`,
+      year: selectedYear,
+      month: null,
+      flowType: 'all',
+      amountSign: 'negative',
+      includeExcluded: false,
     });
   };
 
@@ -460,52 +492,50 @@ export function AccountSummaryView({
         onExportPdf={handleExportPdf}
       />
 
-      {/* 4-Column KPI Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
-        <div className="bg-white dark:bg-[#161D22] border border-slate-200 dark:border-slate-800 rounded-xl px-3.5 py-2.5">
-          <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Accounts</p>
-          <p className="mt-0.5 font-mono tabular-nums text-lg sm:text-xl font-bold text-slate-900 dark:text-slate-100">
-            {accountRows.length}
-          </p>
-          <p className="mt-0.5 text-[11px] text-slate-400 font-mono tabular-nums">
-            {activeAccountCount} with activity in {selectedYear}
-          </p>
-        </div>
-
-        <div className="bg-white dark:bg-[#161D22] border border-slate-200 dark:border-slate-800 rounded-xl px-3.5 py-2.5">
-          <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+      {/* 3-Column KPI Strip */}
+      <div className="grid grid-cols-3 gap-1.5 sm:gap-3">
+        <button
+          type="button"
+          onClick={openAllAccountsCreditsDrillDown}
+          className="min-w-0 text-left bg-white dark:bg-[#161D22] border border-slate-200 dark:border-slate-800 rounded-xl px-2.5 py-2 sm:px-3.5 sm:py-2.5 hover:border-blue-500/50 transition-colors"
+        >
+          <p className="text-[10px] sm:text-[11px] font-medium text-slate-500 dark:text-slate-400 truncate">
             Total Credits / Inflows
           </p>
-          <p className="mt-0.5 font-mono tabular-nums text-lg sm:text-xl font-bold text-emerald-700 dark:text-emerald-400">
+          <p className="mt-0.5 font-mono tabular-nums text-[13px] sm:text-xl font-bold text-emerald-700 dark:text-emerald-400 truncate">
             {formatCurrency(totalInflows, currency, { wholeDollars: true })}
           </p>
-          <p className="mt-0.5 text-[11px] text-slate-400 font-mono tabular-nums">
-            Includes deposits &amp; transfers in
+          <p className="mt-0.5 text-[10px] sm:text-[11px] text-slate-400 font-mono tabular-nums truncate">
+            {creditTxCount.toLocaleString()} transaction{creditTxCount === 1 ? '' : 's'}
           </p>
-        </div>
+        </button>
 
-        <div className="bg-white dark:bg-[#161D22] border border-slate-200 dark:border-slate-800 rounded-xl px-3.5 py-2.5">
-          <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+        <button
+          type="button"
+          onClick={openAllAccountsDebitsDrillDown}
+          className="min-w-0 text-left bg-white dark:bg-[#161D22] border border-slate-200 dark:border-slate-800 rounded-xl px-2.5 py-2 sm:px-3.5 sm:py-2.5 hover:border-blue-500/50 transition-colors"
+        >
+          <p className="text-[10px] sm:text-[11px] font-medium text-slate-500 dark:text-slate-400 truncate">
             Total Debits / Outflows
           </p>
-          <p className="mt-0.5 font-mono tabular-nums text-lg sm:text-xl font-bold text-slate-900 dark:text-slate-100">
+          <p className="mt-0.5 font-mono tabular-nums text-[13px] sm:text-xl font-bold text-slate-900 dark:text-slate-100 truncate">
             {formatCurrency(totalOutflows, currency, { wholeDollars: true })}
           </p>
-          <p className="mt-0.5 text-[11px] text-slate-400 font-mono tabular-nums">
-            Includes payments &amp; transfers out
+          <p className="mt-0.5 text-[10px] sm:text-[11px] text-slate-400 font-mono tabular-nums truncate">
+            {debitTxCount.toLocaleString()} transaction{debitTxCount === 1 ? '' : 's'}
           </p>
-        </div>
+        </button>
 
         <button
           type="button"
           onClick={() => openAllAccountsMonthDrillDown(null)}
-          className="text-left bg-white dark:bg-[#161D22] border border-slate-200 dark:border-slate-800 rounded-xl px-3.5 py-2.5 hover:border-blue-500/50 transition-colors"
+          className="min-w-0 text-left bg-white dark:bg-[#161D22] border border-slate-200 dark:border-slate-800 rounded-xl px-2.5 py-2 sm:px-3.5 sm:py-2.5 hover:border-blue-500/50 transition-colors"
         >
-          <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+          <p className="text-[10px] sm:text-[11px] font-medium text-slate-500 dark:text-slate-400 truncate">
             Combined Net ({selectedYear})
           </p>
           <p
-            className={`mt-0.5 font-mono tabular-nums text-lg sm:text-xl font-bold ${
+            className={`mt-0.5 font-mono tabular-nums text-[13px] sm:text-xl font-bold truncate ${
               grandTotal >= 0
                 ? 'text-blue-600 dark:text-blue-400'
                 : 'text-red-600 dark:text-red-400'
@@ -513,8 +543,8 @@ export function AccountSummaryView({
           >
             {formatCurrency(grandTotal, currency, { wholeDollars: true, showPlus: true })}
           </p>
-          <p className="mt-0.5 text-[11px] text-slate-400 font-mono tabular-nums">
-            {yearTransactions.length.toLocaleString()} transactions · Click to inspect
+          <p className="mt-0.5 text-[10px] sm:text-[11px] text-slate-400 font-mono tabular-nums truncate">
+            {yearTransactions.length.toLocaleString()} transaction{yearTransactions.length === 1 ? '' : 's'}
           </p>
         </button>
       </div>

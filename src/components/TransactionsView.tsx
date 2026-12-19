@@ -3,11 +3,14 @@ import {
   ArrowDownUp,
   CheckSquare,
   ChevronDown,
+  ChevronRight,
   Download,
   FileInput,
   FileSpreadsheet,
   Plus,
+  RotateCcw,
   Search,
+  SlidersHorizontal,
   Sparkles,
   Square,
   Trash2,
@@ -76,6 +79,7 @@ export function TransactionsView({
   const [bulkAccountOption, setBulkAccountOption] = useState<string>('');
   const [bulkNewAccountName, setBulkNewAccountName] = useState<string>('');
   const [bulkNote, setBulkNote] = useState<string>('');
+  const [isFilterExpanded, setIsFilterExpanded] = useState(false);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const exportMenuRef = useRef<HTMLDivElement | null>(null);
 
@@ -263,6 +267,64 @@ export function TransactionsView({
     return sum;
   }, [filteredTransactions]);
 
+  const hasActiveFilters =
+    search.trim() !== '' ||
+    flowFilter !== 'all' ||
+    categoryFilter !== '__ALL__' ||
+    yearFilter !== 'all' ||
+    monthFilter !== 'all' ||
+    accountFilter !== 'all';
+
+  const filterSummary = useMemo(() => {
+    if (!hasActiveFilters) return 'All transactions';
+    const parts: string[] = [];
+    if (search.trim()) parts.push(`"${search.trim()}"`);
+    if (yearFilter !== 'all') parts.push(yearFilter);
+    if (monthFilter !== 'all') {
+      const idx = Number(monthFilter);
+      if (!Number.isNaN(idx) && FULL_MONTH_NAMES[idx]) {
+        parts.push(FULL_MONTH_NAMES[idx]);
+      }
+    }
+    if (accountFilter !== 'all') parts.push(accountFilter);
+    if (categoryFilter !== '__ALL__') {
+      parts.push(
+        categoryFilter === ''
+          ? 'Uncategorized'
+          : categoryDisplayNameMap.get(categoryFilter) ?? 'Category'
+      );
+    }
+    if (flowFilter !== 'all') {
+      const flowLabels: Record<string, string> = {
+        expense: 'Expenses',
+        income: 'Income',
+        uncategorized: 'Uncategorized',
+        duplicates: 'Duplicates',
+        excluded: 'Excluded',
+      };
+      parts.push(flowLabels[flowFilter] ?? flowFilter);
+    }
+    return parts.join(' · ');
+  }, [
+    hasActiveFilters,
+    search,
+    yearFilter,
+    monthFilter,
+    accountFilter,
+    categoryFilter,
+    categoryDisplayNameMap,
+    flowFilter,
+  ]);
+
+  const handleResetFilters = () => {
+    setSearch('');
+    setFlowFilter('all');
+    setCategoryFilter('__ALL__');
+    setYearFilter('all');
+    setMonthFilter('all');
+    setAccountFilter('all');
+  };
+
   const totalPages = Math.max(1, Math.ceil(filteredTransactions.length / PAGE_SIZE));
   const safePage = Math.min(Math.max(1, page), totalPages);
 
@@ -373,8 +435,11 @@ export function TransactionsView({
               <span className="text-xs text-slate-400">·</span>
               <button
                 type="button"
-                onClick={() => setFlowFilter('uncategorized')}
-                className="text-xs text-orange-600 dark:text-orange-400 font-semibold hover:underline"
+                onClick={() => {
+                  setFlowFilter('uncategorized');
+                  setIsFilterExpanded(true);
+                }}
+                className="text-xs text-orange-600 dark:text-orange-400 font-semibold hover:underline cursor-pointer"
               >
                 {uncategorizedCount.toLocaleString()} uncategorized
               </button>
@@ -385,8 +450,11 @@ export function TransactionsView({
               <span className="text-xs text-slate-400">·</span>
               <button
                 type="button"
-                onClick={() => setFlowFilter('duplicates')}
-                className="text-xs text-red-600 dark:text-red-400 font-medium hover:underline"
+                onClick={() => {
+                  setFlowFilter('duplicates');
+                  setIsFilterExpanded(true);
+                }}
+                className="text-xs text-red-600 dark:text-red-400 font-medium hover:underline cursor-pointer"
               >
                 {duplicateExtraCount.toLocaleString()} duplicate{duplicateExtraCount === 1 ? '' : 's'}
               </button>
@@ -464,118 +532,169 @@ export function TransactionsView({
         </div>
       </div>
 
-      {/* Filters & Search */}
-      <div className="bg-white dark:bg-[#161D22] border border-slate-200 dark:border-slate-800 rounded-xl p-3 space-y-2">
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-2">
-          <div className="md:col-span-5 relative">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="search"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search description, merchant, account, or notes…"
-              className="w-full min-h-[36px] pl-8.5 pr-3 py-1.5 bg-slate-50 dark:bg-[#1B2329] border border-slate-200 dark:border-slate-700 rounded-xl text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600/30"
-            />
-          </div>
+      {/* Collapsible Filters matching Reports Filter style */}
+      <div className="bg-slate-50/60 dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+        {/* Collapsible Header Bar */}
+        <div className="px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => setIsFilterExpanded((prev) => !prev)}
+            aria-expanded={isFilterExpanded}
+            className="inline-flex items-center gap-2 text-left group cursor-pointer min-w-0"
+          >
+            <span className="w-6 h-6 rounded-lg bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 text-slate-600 dark:text-slate-300 flex items-center justify-center group-hover:bg-slate-100 dark:group-hover:bg-slate-700 transition-colors shrink-0">
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+            </span>
+            <span className="text-xs font-semibold text-slate-900 dark:text-slate-100 shrink-0">
+              Filters
+            </span>
+            <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400 truncate max-w-[240px] sm:max-w-md">
+              {filterSummary}
+            </span>
+            <span className="text-slate-400 group-hover:text-slate-700 dark:group-hover:text-slate-200 transition-colors shrink-0">
+              {isFilterExpanded ? (
+                <ChevronDown className="w-4 h-4" />
+              ) : (
+                <ChevronRight className="w-4 h-4" />
+              )}
+            </span>
+          </button>
 
-          <div className="md:col-span-7 flex flex-wrap items-center gap-1.5">
-            <select
-              aria-label="Filter by year"
-              value={yearFilter}
-              onChange={(e) => setYearFilter(e.target.value)}
-              className="min-h-[36px] bg-slate-50 dark:bg-[#1B2329] border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200"
-            >
-              <option value="all">All years</option>
-              {availableYears.map((y) => (
-                <option key={y} value={y}>{y}</option>
-              ))}
-            </select>
-
-            <select
-              aria-label="Filter by month"
-              value={monthFilter}
-              onChange={(e) => setMonthFilter(e.target.value)}
-              className="min-h-[36px] bg-slate-50 dark:bg-[#1B2329] border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200"
-            >
-              <option value="all">All months</option>
-              {FULL_MONTH_NAMES.map((m, idx) => (
-                <option key={m} value={String(idx)}>{m}</option>
-              ))}
-            </select>
-
-            <select
-              aria-label="Filter by account"
-              value={accountFilter}
-              onChange={(e) => setAccountFilter(e.target.value)}
-              className="min-h-[36px] bg-slate-50 dark:bg-[#1B2329] border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 max-w-[160px]"
-            >
-              <option value="all">All accounts</option>
-              {availableAccounts.map((a) => (
-                <option key={a} value={a}>{a}</option>
-              ))}
-            </select>
-
-            <CategorySelect
-              categories={categories}
-              value={categoryFilter}
-              onChange={(val) => setCategoryFilter(val === null ? '' : val)}
-              includeAllOption
-              allLabel="All categories"
-              className="min-h-[36px] text-xs py-1.5 bg-slate-50 dark:bg-[#1B2329] max-w-[190px]"
-              ariaLabel="Filter by category"
-            />
-          </div>
-        </div>
-
-        {/* Segmented Flow Filter + Mobile Sort */}
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-0.5 p-0.5 bg-slate-100 dark:bg-slate-900 rounded-lg overflow-x-auto max-w-full">
-            {(
-              [
-                ['all', 'All'],
-                ['expense', 'Expenses'],
-                ['income', 'Income'],
-                ['uncategorized', 'Uncategorized'],
-                ['duplicates', 'Duplicates'],
-                ['excluded', 'Excluded'],
-              ] as const
-            ).map(([val, label]) => (
+          <div className="flex flex-wrap items-center gap-2.5 text-xs">
+            {hasActiveFilters && (
               <button
-                key={val}
                 type="button"
-                onClick={() => setFlowFilter(val)}
-                className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                  flowFilter === val
-                    ? 'bg-white dark:bg-[#1B2329] text-slate-900 dark:text-slate-100 shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
-                }`}
+                onClick={handleResetFilters}
+                className="px-2 py-1 rounded-lg text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/40 inline-flex items-center gap-1 transition-colors whitespace-nowrap cursor-pointer"
               >
-                {label}
+                <RotateCcw className="w-3 h-3" />
+                Reset
               </button>
-            ))}
-          </div>
+            )}
 
-          {/* Mobile sort selector */}
-          <div className="flex lg:hidden items-center gap-1.5 text-xs">
-            <ArrowDownUp className="w-3.5 h-3.5 text-slate-400" />
-            <select
-              aria-label="Sort transactions"
-              value={`${sortField}:${sortAsc ? 'asc' : 'desc'}`}
-              onChange={(e) => {
-                const [f, dir] = e.target.value.split(':') as [SortField, 'asc' | 'desc'];
-                setSortField(f);
-                setSortAsc(dir === 'asc');
-              }}
-              className="bg-transparent text-slate-700 dark:text-slate-300 font-medium py-1"
-            >
-              <option value="date:desc">Newest first</option>
-              <option value="date:asc">Oldest first</option>
-              <option value="amount:asc">Amount (lowest)</option>
-              <option value="amount:desc">Amount (highest)</option>
-              <option value="description:asc">Description (A–Z)</option>
-            </select>
+            <span className="font-mono tabular-nums text-[11px] text-slate-500 dark:text-slate-400">
+              {hasActiveFilters
+                ? `${filteredTransactions.length.toLocaleString()} of ${transactions.length.toLocaleString()}`
+                : `${transactions.length.toLocaleString()} transaction${transactions.length === 1 ? '' : 's'}`}
+            </span>
           </div>
         </div>
+
+        {/* Expandable Filter Content */}
+        {isFilterExpanded && (
+          <div className="px-3 pb-3 pt-2.5 border-t border-slate-200/80 dark:border-slate-800 space-y-2.5 bg-white dark:bg-[#161D22]">
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-2">
+              <div className="md:col-span-5 relative">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="search"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search description, merchant, account, or notes…"
+                  className="w-full min-h-[36px] pl-8.5 pr-3 py-1.5 bg-slate-50 dark:bg-[#1B2329] border border-slate-200 dark:border-slate-700 rounded-xl text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600/30"
+                />
+              </div>
+
+              <div className="md:col-span-7 flex flex-wrap items-center gap-1.5">
+                <select
+                  aria-label="Filter by year"
+                  value={yearFilter}
+                  onChange={(e) => setYearFilter(e.target.value)}
+                  className="min-h-[36px] bg-slate-50 dark:bg-[#1B2329] border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200"
+                >
+                  <option value="all">All years</option>
+                  {availableYears.map((y) => (
+                    <option key={y} value={y}>{y}</option>
+                  ))}
+                </select>
+
+                <select
+                  aria-label="Filter by month"
+                  value={monthFilter}
+                  onChange={(e) => setMonthFilter(e.target.value)}
+                  className="min-h-[36px] bg-slate-50 dark:bg-[#1B2329] border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200"
+                >
+                  <option value="all">All months</option>
+                  {FULL_MONTH_NAMES.map((m, idx) => (
+                    <option key={m} value={String(idx)}>{m}</option>
+                  ))}
+                </select>
+
+                <select
+                  aria-label="Filter by account"
+                  value={accountFilter}
+                  onChange={(e) => setAccountFilter(e.target.value)}
+                  className="min-h-[36px] bg-slate-50 dark:bg-[#1B2329] border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 max-w-[160px]"
+                >
+                  <option value="all">All accounts</option>
+                  {availableAccounts.map((a) => (
+                    <option key={a} value={a}>{a}</option>
+                  ))}
+                </select>
+
+                <CategorySelect
+                  categories={categories}
+                  value={categoryFilter}
+                  onChange={(val) => setCategoryFilter(val === null ? '' : val)}
+                  includeAllOption
+                  allLabel="All categories"
+                  className="min-h-[36px] text-xs py-1.5 bg-slate-50 dark:bg-[#1B2329] max-w-[190px]"
+                  ariaLabel="Filter by category"
+                />
+              </div>
+            </div>
+
+            {/* Segmented Flow Filter + Mobile Sort */}
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+              <div className="flex items-center gap-0.5 p-0.5 bg-slate-100 dark:bg-slate-900 rounded-lg overflow-x-auto max-w-full">
+                {(
+                  [
+                    ['all', 'All'],
+                    ['expense', 'Expenses'],
+                    ['income', 'Income'],
+                    ['uncategorized', 'Uncategorized'],
+                    ['duplicates', 'Duplicates'],
+                    ['excluded', 'Excluded'],
+                  ] as const
+                ).map(([val, label]) => (
+                  <button
+                    key={val}
+                    type="button"
+                    onClick={() => setFlowFilter(val)}
+                    className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                      flowFilter === val
+                        ? 'bg-white dark:bg-[#1B2329] text-slate-900 dark:text-slate-100 shadow-xs'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+
+              {/* Mobile sort selector */}
+              <div className="flex lg:hidden items-center gap-1.5 text-xs">
+                <ArrowDownUp className="w-3.5 h-3.5 text-slate-400" />
+                <select
+                  aria-label="Sort transactions"
+                  value={`${sortField}:${sortAsc ? 'asc' : 'desc'}`}
+                  onChange={(e) => {
+                    const [f, dir] = e.target.value.split(':') as [SortField, 'asc' | 'desc'];
+                    setSortField(f);
+                    setSortAsc(dir === 'asc');
+                  }}
+                  className="bg-transparent text-slate-700 dark:text-slate-300 font-medium py-1"
+                >
+                  <option value="date:desc">Newest first</option>
+                  <option value="date:asc">Oldest first</option>
+                  <option value="amount:asc">Amount (lowest)</option>
+                  <option value="amount:desc">Amount (highest)</option>
+                  <option value="description:asc">Description (A–Z)</option>
+                </select>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Bulk Action Bar */}

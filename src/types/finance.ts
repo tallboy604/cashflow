@@ -82,4 +82,5 @@ export interface DrillDownContext {
   flowType?: FlowType | 'all';
   account?: string | null;
   includeExcluded?: boolean;
+  amountSign?: 'positive' | 'negative';
 }
