@@ -321,7 +321,12 @@ export function TopCategoryMonthlyBarChart({
               positiveValue: pos,
             };
           })
-          .filter((b) => b.positiveValue > 0.004);
+          .filter((b) => b.positiveValue > 0.004)
+          .sort(
+            (a, b) =>
+              b.positiveValue - a.positiveValue ||
+              a.item.displayLabel.localeCompare(b.item.displayLabel)
+          );
 
         const monthSum = bars.reduce((acc, b) => acc + b.positiveValue, 0);
         if (bars.length > 0) activeMonths += 1;
@@ -735,9 +740,9 @@ export function TopCategoryMonthlyBarChart({
                     {monthGroups.map((group) => {
                       const hasBars = group.bars.length > 0;
                       return (
-                        <div key={group.fullName} className="px-2 sm:px-3 py-2">
+                        <div key={group.fullName} className="px-2 sm:px-3 py-1.5">
                           {/* Month Header */}
-                          <div className="flex items-center justify-between gap-2 mb-1">
+                          <div className="flex items-center justify-between gap-2 mb-0.5">
                             <span
                               className={`text-xs font-semibold ${
                                 hasBars
@@ -760,7 +765,7 @@ export function TopCategoryMonthlyBarChart({
 
                           {/* Category Bars for this Month */}
                           {hasBars ? (
-                            <div className="space-y-0.5">
+                            <div className="space-y-0">
                               {group.bars.map(({ item, value, positiveValue }) => {
                                 const widthPct =
                                   maxScaleValue > 0
@@ -778,7 +783,7 @@ export function TopCategoryMonthlyBarChart({
                                     onMouseLeave={() => setHoveredCatId(null)}
                                     onClick={() => onSelectCategory?.(item.row, group.mIdx)}
                                     title={`${group.fullName} · ${item.displayLabel}: ${fmt(value)} (click to view transactions)`}
-                                    className={`w-full flex items-center gap-1.5 sm:gap-3 py-1 rounded-md text-left transition-all cursor-pointer ${
+                                    className={`w-full flex items-center gap-1.5 sm:gap-3 py-0.5 rounded-md text-left transition-all cursor-pointer ${
                                       isActive
                                         ? 'bg-slate-100/90 dark:bg-slate-800/70'
                                         : 'hover:bg-slate-50 dark:hover:bg-slate-800/40'
@@ -805,7 +810,7 @@ export function TopCategoryMonthlyBarChart({
                                     </div>
 
                                     {/* Horizontal Bar Track */}
-                                    <div className="flex-1 min-w-0 relative h-4 flex items-center">
+                                    <div className="flex-1 min-w-0 relative h-3.5 flex items-center">
                                       {/* Vertical dashed gridlines */}
                                       <div className="pointer-events-none absolute inset-0">
                                         {xTicks.map((ratio) => {
@@ -818,7 +823,7 @@ export function TopCategoryMonthlyBarChart({
                                                   ? { right: 0 }
                                                   : { left: `${ratio * 100}%` }
                                               }
-                                              className={`absolute inset-y-[-2px] border-l ${
+                                              className={`absolute inset-y-[-1px] border-l ${
                                                 ratio === 0
                                                   ? 'border-slate-300 dark:border-slate-700'
                                                   : 'border-dashed border-slate-200/80 dark:border-slate-800'
@@ -834,7 +839,7 @@ export function TopCategoryMonthlyBarChart({
                                           width: `${Math.max(widthPct, 0.75)}%`,
                                           backgroundColor: item.color,
                                         }}
-                                        className={`relative z-10 h-3 sm:h-3.5 rounded-r-sm transition-all duration-150 ${
+                                        className={`relative z-10 h-2.5 sm:h-3 rounded-r-sm transition-all duration-150 ${
                                           isActive ? 'brightness-110' : ''
                                         }`}
                                       />

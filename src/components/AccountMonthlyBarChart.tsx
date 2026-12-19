@@ -31,7 +31,7 @@ interface AccountMonthlyBarChartProps {
 
 
 
-const Y_TICKS = [1, 0.75, 0.5, 0.25, 0];
+const Y_TICKS = [1, 0];
 
 interface SingleAccountChartCardProps {
   year: number;
@@ -73,7 +73,7 @@ function SingleAccountChartCard({
   return (
     <div className="bg-white dark:bg-[#161D22] border border-slate-200 dark:border-slate-800 rounded-xl p-3 sm:p-3.5 space-y-2.5 flex flex-col">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
+      <div className="flex items-start justify-between gap-2">
         <button
           type="button"
           onClick={() => onSelectAccountMonth(row.account, null)}
@@ -100,33 +100,9 @@ function SingleAccountChartCard({
             )}
           </div>
         </button>
-
-        {/* Annual Credit / Debit / Net readout */}
-        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] font-mono tabular-nums shrink-0 sm:text-right">
-          <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400">
-            <span className="w-2 h-2 rounded-xs bg-emerald-600 dark:bg-emerald-500 shrink-0" />
-            {fmt(row.inflows)}
-          </span>
-          <span className="inline-flex items-center gap-1 text-rose-700 dark:text-rose-400">
-            <span className="w-2 h-2 rounded-xs bg-rose-600 dark:bg-rose-500 shrink-0" />
-            {fmt(row.outflows)}
-          </span>
-          <span className="text-slate-300 dark:text-slate-700">·</span>
-          <span
-            className={`font-semibold ${
-              row.yearTotal > 0.004
-                ? 'text-emerald-700 dark:text-emerald-400'
-                : row.yearTotal < -0.004
-                ? 'text-slate-900 dark:text-slate-100'
-                : 'text-slate-500 dark:text-slate-400'
-            }`}
-          >
-            {fmt(row.yearTotal, true)}
-          </span>
-        </div>
       </div>
 
-      {/* Hover / Summary Strip */}
+      {/* Combined Legend & Totals / Hover Strip */}
       <div className="min-h-[26px] flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] bg-slate-50 dark:bg-slate-900/50 border border-slate-200/70 dark:border-slate-800 rounded-lg px-2.5 py-1">
         {hoveredMonth !== null ? (
           <>
@@ -134,13 +110,23 @@ function SingleAccountChartCard({
               {FULL_MONTH_NAMES[hoveredMonth]} {year}
             </span>
             <span className="text-slate-300 dark:text-slate-700">·</span>
-            <span className="font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
-              Cr {fmt(inspectCredit)}
+            <span className="inline-flex items-center gap-1 font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
+              <span className="w-2 h-2 rounded-xs bg-emerald-600 dark:bg-emerald-500 shrink-0" />
+              Credit {fmt(inspectCredit)}
             </span>
-            <span className="font-mono tabular-nums text-rose-700 dark:text-rose-400">
-              Dr {fmt(inspectDebit)}
+            <span className="inline-flex items-center gap-1 font-mono tabular-nums text-rose-700 dark:text-rose-400">
+              <span className="w-2 h-2 rounded-xs bg-rose-600 dark:bg-rose-500 shrink-0" />
+              Debit {fmt(inspectDebit)}
             </span>
-            <span className="font-mono tabular-nums font-semibold text-slate-800 dark:text-slate-200">
+            <span
+              className={`font-mono tabular-nums font-semibold ${
+                inspectNet > 0.004
+                  ? 'text-emerald-700 dark:text-emerald-400'
+                  : inspectNet < -0.004
+                  ? 'text-slate-900 dark:text-slate-100'
+                  : 'text-slate-500 dark:text-slate-400'
+              }`}
+            >
               Net {fmt(inspectNet, true)}
             </span>
             <span className="font-mono tabular-nums text-slate-400 ml-auto">
@@ -149,13 +135,31 @@ function SingleAccountChartCard({
           </>
         ) : (
           <>
-            <span className="inline-flex items-center gap-1 text-slate-600 dark:text-slate-300">
+            <span className="inline-flex items-center gap-1 text-slate-700 dark:text-slate-300">
               <span className="w-2 h-2 rounded-xs bg-emerald-600 dark:bg-emerald-500 shrink-0" />
-              Credit
+              <span>Credit</span>
+              <span className="font-mono tabular-nums font-semibold text-emerald-700 dark:text-emerald-400">
+                {fmt(row.inflows)}
+              </span>
             </span>
-            <span className="inline-flex items-center gap-1 text-slate-600 dark:text-slate-300">
+            <span className="inline-flex items-center gap-1 text-slate-700 dark:text-slate-300">
               <span className="w-2 h-2 rounded-xs bg-rose-600 dark:bg-rose-500 shrink-0" />
-              Debit
+              <span>Debit</span>
+              <span className="font-mono tabular-nums font-semibold text-rose-700 dark:text-rose-400">
+                {fmt(row.outflows)}
+              </span>
+            </span>
+            <span className="text-slate-300 dark:text-slate-700">·</span>
+            <span
+              className={`font-mono tabular-nums font-semibold ${
+                row.yearTotal > 0.004
+                  ? 'text-emerald-700 dark:text-emerald-400'
+                  : row.yearTotal < -0.004
+                  ? 'text-slate-900 dark:text-slate-100'
+                  : 'text-slate-500 dark:text-slate-400'
+              }`}
+            >
+              Net {fmt(row.yearTotal, true)}
             </span>
             <span className="text-slate-400 ml-auto font-mono tabular-nums">
               {row.txCount.toLocaleString()} tx
@@ -166,45 +170,34 @@ function SingleAccountChartCard({
 
       {/* Grouped Credit vs Debit Vertical Bar Chart (Jan–Dec) */}
       {row.txCount === 0 ? (
-        <div className="h-32 flex items-center justify-center text-xs text-slate-400">
+        <div className="h-14 flex items-center justify-center text-xs text-slate-400">
           No transactions in {year}
         </div>
       ) : (
-        <div className="flex gap-1.5 sm:gap-2 pt-1">
+        <div className="flex gap-1.5 sm:gap-2 pt-0.5">
           {/* Y-Axis Labels */}
-          <div className="w-9 sm:w-11 h-36 sm:h-40 flex flex-col justify-between items-end pr-0.5 text-[9px] sm:text-[10px] tracking-tight sm:tracking-normal font-mono tabular-nums text-slate-400 dark:text-slate-500 shrink-0 select-none pb-5">
-            {Y_TICKS.map((ratio) => {
-              const isQuarter = ratio === 0.25 || ratio === 0.75;
-              return (
-                <span
-                  key={ratio}
-                  className={`leading-none whitespace-nowrap ${
-                    isQuarter ? 'invisible sm:visible' : ''
-                  }`}
-                >
-                  {formatCompactAxis(maxScale * ratio, currency)}
-                </span>
-              );
-            })}
+          <div className="w-9 sm:w-11 h-[56px] sm:h-[60px] flex flex-col justify-between items-end pr-0.5 text-[9px] sm:text-[10px] tracking-tight sm:tracking-normal font-mono tabular-nums text-slate-400 dark:text-slate-500 shrink-0 select-none pb-5">
+            {Y_TICKS.map((ratio) => (
+              <span key={ratio} className="leading-none whitespace-nowrap">
+                {formatCompactAxis(maxScale * ratio, currency)}
+              </span>
+            ))}
           </div>
 
           {/* Plot Area */}
-          <div className="flex-1 min-w-0 relative h-36 sm:h-40 flex items-end pb-5">
+          <div className="flex-1 min-w-0 relative h-[56px] sm:h-[60px] flex items-end pb-5">
             {/* Horizontal Gridlines */}
             <div className="pointer-events-none absolute inset-x-0 top-0 bottom-5 flex flex-col justify-between">
-              {Y_TICKS.map((ratio) => {
-                const isQuarter = ratio === 0.25 || ratio === 0.75;
-                return (
-                  <div
-                    key={ratio}
-                    className={`w-full border-t ${
-                      ratio === 0
-                        ? 'border-slate-300 dark:border-slate-700'
-                        : 'border-dashed border-slate-200/80 dark:border-slate-800'
-                    } ${isQuarter ? 'invisible sm:visible' : ''}`}
-                  />
-                );
-              })}
+              {Y_TICKS.map((ratio) => (
+                <div
+                  key={ratio}
+                  className={`w-full border-t ${
+                    ratio === 0
+                      ? 'border-slate-300 dark:border-slate-700'
+                      : 'border-dashed border-slate-200/80 dark:border-slate-800'
+                  }`}
+                />
+              ))}
             </div>
 
             {/* 12 Month Groups (Credit & Debit Side-by-Side) */}
