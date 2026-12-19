@@ -2,9 +2,9 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
+  FileInput,
   FileSpreadsheet,
   Loader2,
-  Upload,
   X,
 } from 'lucide-react';
 import {
@@ -657,7 +657,7 @@ export function ImportModal({
                   previewRows.length > 0 || isBusy ? '' : 'mx-auto'
                 }`}
               >
-                {fileNames.length > 0 ? <FileSpreadsheet className="w-4 h-4" /> : <Upload className="w-4 h-4" />}
+                {fileNames.length > 0 ? <FileSpreadsheet className="w-4 h-4" /> : <FileInput className="w-4 h-4" />}
               </div>
               <div className="min-w-0">
                 <p

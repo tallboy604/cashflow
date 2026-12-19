@@ -2,7 +2,9 @@ import { AccountType, LedgerDocument } from '../types/finance';
 import { createEmptyLedger, isAccountType } from '../utils/defaults';
 import { downloadBlobFile } from '../utils/download';
 
-export const DEFAULT_LEDGER_FILENAME = 'cashflow-ledger.json';
+export const DEFAULT_LEDGER_FILENAME = 'my-cashflow.ccf.json';
+export const LEDGER_FILE_EXTENSION = '.ccf.json';
+export const LEDGER_FILE_DESCRIPTION = 'CCF Data File';
 const COMPACT_THRESHOLD_BYTES = 2 * 1024 * 1024;
 
 export function normalizeLedgerDocument(raw: unknown): LedgerDocument {
@@ -52,22 +54,21 @@ export interface LocalFileHandle {
   requestPermission?: (desc?: { mode?: 'read' | 'readwrite' }) => Promise<'granted' | 'denied' | 'prompt'>;
 }
 
+interface PickerFileType {
+  description?: string;
+  accept: Record<string, string[]>;
+}
+
 interface PickerWindow extends Window {
   showOpenFilePicker?: (options?: {
     multiple?: boolean;
     excludeAcceptAllOption?: boolean;
-    types?: Array<{
-      description?: string;
-      accept: Record<string, string[]>;
-    }>;
+    types?: PickerFileType[];
   }) => Promise<LocalFileHandle[]>;
   showSaveFilePicker?: (options?: {
     suggestedName?: string;
     excludeAcceptAllOption?: boolean;
-    types?: Array<{
-      description?: string;
-      accept: Record<string, string[]>;
-    }>;
+    types?: PickerFileType[];
   }) => Promise<LocalFileHandle>;
 }
 
@@ -82,6 +83,30 @@ export interface SavedLocalFileResult {
   fileHandle: LocalFileHandle | null;
   method: 'handle' | 'download';
   savedAt: string;
+}
+
+function getLedgerPickerTypes(extension: '.ccf.json' | '.json'): PickerFileType[] {
+  return [
+    {
+      description: `${LEDGER_FILE_DESCRIPTION} (${LEDGER_FILE_EXTENSION})`,
+      accept: {
+        'application/json': [extension],
+      },
+    },
+  ];
+}
+
+export function ensureCcfFileName(fileName?: string | null): string {
+  const trimmed = fileName?.trim() ?? '';
+  if (!trimmed) return DEFAULT_LEDGER_FILENAME;
+  const lower = trimmed.toLowerCase();
+  if (lower.endsWith(LEDGER_FILE_EXTENSION)) {
+    return trimmed;
+  }
+  if (lower.endsWith('.json')) {
+    return `${trimmed.slice(0, -5)}${LEDGER_FILE_EXTENSION}`;
+  }
+  return `${trimmed}${LEDGER_FILE_EXTENSION}`;
 }
 
 function isTopLevelWindow(): boolean {
@@ -121,11 +146,11 @@ export async function parseLedgerFromFile(file: File): Promise<LedgerDocument> {
   try {
     raw = JSON.parse(text);
   } catch {
-    throw new Error(`"${file.name}" is not valid JSON.`);
+    throw new Error(`"${file.name}" is not a valid JSON ${LEDGER_FILE_DESCRIPTION}.`);
   }
 
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-    throw new Error(`"${file.name}" does not contain a valid ledger object.`);
+    throw new Error(`"${file.name}" does not contain a valid ${LEDGER_FILE_DESCRIPTION}.`);
   }
 
   const obj = raw as Record<string, unknown>;
@@ -136,7 +161,7 @@ export async function parseLedgerFromFile(file: File): Promise<LedgerDocument> {
 
   if (!hasLedgerFields) {
     throw new Error(
-      `"${file.name}" does not appear to be a Clear Cashflow ledger file.`
+      `"${file.name}" does not appear to be a Clear Cashflow ${LEDGER_FILE_DESCRIPTION}.`
     );
   }
 
@@ -149,18 +174,25 @@ export async function openLedgerWithNativePicker(): Promise<LoadedLocalFileResul
     throw new Error('Native file picker is not supported in this browser.');
   }
 
-  const handles = await pickerWin.showOpenFilePicker({
-    multiple: false,
-    excludeAcceptAllOption: false,
-    types: [
-      {
-        description: 'Clear Cashflow Ledger (.json)',
-        accept: {
-          'application/json': ['.json'],
-        },
-      },
-    ],
-  });
+  let handles: LocalFileHandle[];
+  try {
+    handles = await pickerWin.showOpenFilePicker({
+      multiple: false,
+      excludeAcceptAllOption: false,
+      types: getLedgerPickerTypes('.ccf.json'),
+    });
+  } catch (err) {
+    if (err instanceof TypeError) {
+      // Chromium File System Access spec forbids multi-dot extensions in `accept`; fall back to .json
+      handles = await pickerWin.showOpenFilePicker({
+        multiple: false,
+        excludeAcceptAllOption: false,
+        types: getLedgerPickerTypes('.json'),
+      });
+    } else {
+      throw err;
+    }
+  }
 
   const handle = handles[0];
   if (!handle) return null;
@@ -195,11 +227,7 @@ export function triggerDownloadLedgerFile(
   content: string,
   fileName: string
 ): SavedLocalFileResult {
-  const safeName = fileName.trim()
-    ? fileName.trim().endsWith('.json')
-      ? fileName.trim()
-      : `${fileName.trim()}.json`
-    : DEFAULT_LEDGER_FILENAME;
+  const safeName = ensureCcfFileName(fileName);
 
   downloadBlobFile(content, safeName, 'application/json;charset=utf-8');
 
@@ -219,7 +247,7 @@ export async function saveLedgerToLocalFile(
     forceSaveAs?: boolean;
   } = {}
 ): Promise<SavedLocalFileResult | null> {
-  const suggestedName = options.suggestedName?.trim() || DEFAULT_LEDGER_FILENAME;
+  const suggestedName = ensureCcfFileName(options.suggestedName);
   const content = serializeLedgerForFile(ledger);
 
   // 1. Write directly to an existing FileSystemFileHandle if available and not Save As
@@ -242,18 +270,24 @@ export async function saveLedgerToLocalFile(
   if (canUseNativeSavePicker()) {
     const pickerWin = window as PickerWindow;
     try {
-      const handle = await pickerWin.showSaveFilePicker!({
-        suggestedName,
-        excludeAcceptAllOption: false,
-        types: [
-          {
-            description: 'Clear Cashflow Ledger (.json)',
-            accept: {
-              'application/json': ['.json'],
-            },
-          },
-        ],
-      });
+      let handle: LocalFileHandle;
+      try {
+        handle = await pickerWin.showSaveFilePicker!({
+          suggestedName,
+          excludeAcceptAllOption: false,
+          types: getLedgerPickerTypes('.ccf.json'),
+        });
+      } catch (err) {
+        if (err instanceof TypeError) {
+          handle = await pickerWin.showSaveFilePicker!({
+            suggestedName,
+            excludeAcceptAllOption: false,
+            types: getLedgerPickerTypes('.json'),
+          });
+        } else {
+          throw err;
+        }
+      }
       const writable = await handle.createWritable();
       await writable.write(content);
       await writable.close();

@@ -7,6 +7,7 @@ import { CategorySelect } from './CategorySelect';
 interface TransactionEditorModalProps {
   open: boolean;
   transaction: Transaction | null; // null = creating a new manual transaction
+  title?: string;
   categories: Category[];
   accounts: string[];
   onClose: () => void;
@@ -18,6 +19,7 @@ interface TransactionEditorModalProps {
 export function TransactionEditorModal({
   open,
   transaction,
+  title,
   categories,
   accounts,
   onClose,
@@ -120,7 +122,7 @@ export function TransactionEditorModal({
             id="tx-editor-title"
             className="font-display font-semibold text-base text-slate-900 dark:text-slate-100"
           >
-            {transaction ? 'Edit Transaction' : 'Add Transaction'}
+            {transaction ? 'Edit Transaction' : title ?? 'Add Transaction'}
           </h2>
           <button
             type="button"

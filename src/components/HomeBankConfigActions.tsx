@@ -1,5 +1,5 @@
 import React, { useRef } from 'react';
-import { RotateCcw, Upload } from 'lucide-react';
+import { FileInput, RotateCcw } from 'lucide-react';
 
 interface HomeBankConfigActionsProps {
   onImportHomeBankFile: (file: File) => void;
@@ -32,7 +32,7 @@ export function HomeBankConfigActions({
         onClick={() => xhbInputRef.current?.click()}
         className="min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-medium bg-white dark:bg-[#161D22] border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
       >
-        <Upload className="w-3.5 h-3.5" />
+        <FileInput className="w-3.5 h-3.5" />
         Import .xhb
       </button>
       <button

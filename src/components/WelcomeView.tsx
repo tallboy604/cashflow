@@ -29,36 +29,49 @@ const PREVIEW_TABS: { id: PreviewTab; label: string }[] = [
   { id: 'yoy', label: 'YoY' },
 ];
 
-const CAPABILITIES = [
+const KEY_BENEFITS = [
   {
     num: '01.',
-    title: 'Multi-format statement imports',
-    body: 'Import WealthSimple CSV, bank QFX, and HomeBank (.xhb) files with automatic duplicate detection across overlapping exports.',
+    title: 'Fast & easy data import and categorization',
+    body: 'Import QFX, CSV, and HomeBank (.xhb) statements with automatic duplicate detection and keyword rules that classify transactions in seconds.',
   },
   {
     num: '02.',
-    title: 'Categories, subcategories & keyword rules',
-    body: 'Organize income, expenses, and excluded transfers into two-level hierarchies. Automate tagging with contains, starts-with, and regex rules.',
+    title: 'You own your data — it never leaves your device',
+    body: 'No accounts, no cloud servers, and no tracking. Your financial records stay strictly on your own device in browser storage and CCF Data Files (.ccf.json).',
   },
   {
     num: '03.',
-    title: 'Four interactive cashflow reports',
-    body: 'Inspect Overview KPIs, the 12-month Category Cashflow matrix and horizontal bar chart, Account Cashflow, and multi-year YoY comparisons.',
+    title: 'Any device — mobile, tablet, and desktop',
+    body: 'An optimized responsive layout adapts cleanly from compact phone views to full-width monthly cashflow matrices on tablet and desktop.',
   },
   {
     num: '04.',
-    title: 'Typed accounts & credit/debit charts',
-    body: 'Classify accounts as Physical Cash, Chequing/Savings, Credit, or Investment. Rename, merge, or close accounts and inspect monthly credit vs debit bars.',
+    title: 'No app to install or download',
+    body: 'Runs directly in your modern web browser with nothing to download, configure, or keep updated.',
+  },
+];
+
+const HOW_TO_USE_STEPS = [
+  {
+    num: '01.',
+    title: 'Export transaction data from your bank or credit card provider',
+    body: 'Download your statement history directly from your bank or card portal—ideally as QFX, though CSV works too.',
   },
   {
-    num: '05.',
-    title: 'Filtered PDF, CSV & clipboard exports',
-    body: 'Export any report view to PDF with your active year, month, account, and category filters applied, or copy TSV straight to a spreadsheet.',
+    num: '02.',
+    title: 'Import data into Clear Cashflow',
+    body: 'Load one or more files into your ledger. Overlapping date ranges and duplicate entries are flagged automatically.',
   },
   {
-    num: '06.',
-    title: 'Automatic browser storage & local JSON',
-    body: 'Your ledger auto-saves locally in the browser across refreshes and restarts, with one-click JSON file backups and storage clearing anytime.',
+    num: '03.',
+    title: 'Categorize your transactions',
+    body: 'Run automatic keyword rules or quickly assign parent categories and subcategories inline.',
+  },
+  {
+    num: '04.',
+    title: 'Use reports to understand where your money is going',
+    body: 'Spot trends across Overview KPIs, Category Cashflow, Account Cashflow, and Year-over-Year comparisons.',
   },
 ];
 
@@ -118,16 +131,22 @@ export function WelcomeView({
 
           <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-600 dark:text-slate-400">
             <a
+              href="#benefits"
+              className="hover:text-slate-900 dark:hover:text-slate-100 transition-colors whitespace-nowrap shrink-0"
+            >
+              Benefits
+            </a>
+            <a
+              href="#how-to-use"
+              className="hover:text-slate-900 dark:hover:text-slate-100 transition-colors whitespace-nowrap shrink-0"
+            >
+              How to use
+            </a>
+            <a
               href="#previews"
               className="hover:text-slate-900 dark:hover:text-slate-100 transition-colors whitespace-nowrap shrink-0"
             >
               Previews
-            </a>
-            <a
-              href="#capabilities"
-              className="hover:text-slate-900 dark:hover:text-slate-100 transition-colors whitespace-nowrap shrink-0"
-            >
-              Capabilities
             </a>
             <a
               href="#storage"
@@ -155,7 +174,7 @@ export function WelcomeView({
               See where your money goes across every account and year.
             </h1>
             <p className="text-[15px] text-slate-600 dark:text-slate-300 leading-relaxed max-w-lg">
-              Import WealthSimple CSV, bank QFX, and HomeBank (.xhb) statements, auto-categorize transactions with keyword rules, explore four cashflow reports with PDF export, and keep everything privately in your browser and local JSON files.
+              Import bank QFX, WealthSimple CSV, and HomeBank (.xhb) statements, auto-categorize transactions with keyword rules, explore four cashflow reports with PDF export, and keep everything privately on your own device.
             </p>
 
             <div className="pt-1 space-y-2.5 max-w-sm">
@@ -188,7 +207,7 @@ export function WelcomeView({
               )}
 
               <p className="text-xs text-slate-500 dark:text-slate-400 pt-0.5 leading-relaxed">
-                Start right away with no account or cloud sign-in required. Everything stays in your browser storage and can be exported or reloaded from a local JSON file anytime.
+                No app to install or account required. Everything stays in your browser storage and portable CCF Data File (.ccf.json) backups.
               </p>
             </div>
           </div>
@@ -228,6 +247,91 @@ export function WelcomeView({
 
             {renderHeroPreview()}
           </div>
+        </section>
+
+        {/* Key Benefits */}
+        <section
+          id="benefits"
+          className="py-12 sm:py-16 border-t border-slate-200/80 dark:border-slate-800/80 space-y-8"
+        >
+          <div className="max-w-2xl space-y-2">
+            <h2 className="font-display font-bold text-2xl sm:text-3xl tracking-tight text-slate-900 dark:text-slate-50 [text-wrap:balance]">
+              Key benefits
+            </h2>
+            <p className="text-sm sm:text-[15px] text-slate-600 dark:text-slate-400">
+              Private personal cashflow tracking without subscriptions, installs, or handing over bank credentials.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+            {KEY_BENEFITS.map((benefit) => (
+              <div
+                key={benefit.num}
+                className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-2"
+              >
+                <p className="text-xs font-mono tabular-nums text-blue-600 dark:text-blue-400">
+                  {benefit.num}
+                </p>
+                <h3 className="font-display font-semibold text-base leading-snug text-slate-900 dark:text-slate-100">
+                  {benefit.title}
+                </h3>
+                <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+                  {benefit.body}
+                </p>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {/* How to Use */}
+        <section
+          id="how-to-use"
+          className="py-12 sm:py-16 border-t border-slate-200/80 dark:border-slate-800/80 grid lg:grid-cols-12 gap-8 lg:gap-12 items-start"
+        >
+          <div className="lg:col-span-4 space-y-2.5 lg:sticky lg:top-24">
+            <h2 className="font-display font-bold text-2xl sm:text-3xl tracking-tight text-slate-900 dark:text-slate-50 [text-wrap:balance]">
+              How to use
+            </h2>
+            <p className="text-sm sm:text-[15px] text-slate-600 dark:text-slate-400 leading-relaxed">
+              Go from raw bank exports to a clear picture of your spending and savings rate in minutes.
+            </p>
+          </div>
+
+          <ol className="lg:col-span-8 divide-y divide-slate-200/80 dark:divide-slate-800/80 border-t border-b border-slate-200/80 dark:border-slate-800/80">
+            {HOW_TO_USE_STEPS.map((step) => (
+              <li key={step.num} className="py-5 flex items-start gap-4 sm:gap-6">
+                <span className="font-mono tabular-nums text-sm font-semibold text-blue-600 dark:text-blue-400 pt-0.5 shrink-0">
+                  {step.num}
+                </span>
+                <div className="space-y-1">
+                  <h3 className="font-display font-semibold text-base text-slate-900 dark:text-slate-100">
+                    {step.title}
+                  </h3>
+                  <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+                    {step.body}
+                  </p>
+                </div>
+              </li>
+            ))}
+
+            <li className="py-3 pl-10 sm:pl-12 text-sm font-mono tracking-widest text-slate-400 dark:text-slate-500 select-none" aria-hidden="true">
+              …
+            </li>
+
+            <li className="py-5 flex items-start gap-4 sm:gap-6">
+              <span className="font-mono tabular-nums text-sm font-semibold text-emerald-600 dark:text-emerald-400 pt-0.5 shrink-0">
+                05.
+              </span>
+              <div className="space-y-1">
+                <h3 className="font-display font-semibold text-base text-slate-900 dark:text-slate-50">
+                  Profit / FIRE
+                </h3>
+                <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+                  Spot what moves the needle, raise your savings rate, and stay on track toward financial independence.
+                </p>
+              </div>
+            </li>
+          </ol>
         </section>
 
         {/* Detailed Sample Screenshot Tour */}
@@ -299,40 +403,6 @@ export function WelcomeView({
           </div>
         </section>
 
-        {/* Capabilities List */}
-        <section
-          id="capabilities"
-          className="py-12 sm:py-16 border-t border-slate-200/80 dark:border-slate-800/80 space-y-8"
-        >
-          <div className="max-w-2xl space-y-2">
-            <h2 className="font-display font-bold text-2xl sm:text-3xl tracking-tight text-slate-900 dark:text-slate-50">
-              What&apos;s included
-            </h2>
-            <p className="text-sm sm:text-[15px] text-slate-600 dark:text-slate-400">
-              Built for fast monthly reconciliation across multiple years of personal or household records.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-x-8 gap-y-7">
-            {CAPABILITIES.map((item) => (
-              <div
-                key={item.num}
-                className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-1.5"
-              >
-                <p className="text-xs font-mono tabular-nums text-slate-400 dark:text-slate-500">
-                  {item.num}
-                </p>
-                <h3 className="font-display font-semibold text-sm text-slate-900 dark:text-slate-100">
-                  {item.title}
-                </h3>
-                <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                  {item.body}
-                </p>
-              </div>
-            ))}
-          </div>
-        </section>
-
         {/* Storage & Privacy */}
         <section
           id="storage"
@@ -356,10 +426,10 @@ export function WelcomeView({
                 <HardDrive className="w-4 h-4" />
               </div>
               <h3 className="font-display font-semibold text-base text-slate-900 dark:text-slate-100">
-                Portable Local JSON File
+                Portable CCF Data File (.ccf.json)
               </h3>
               <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-                Open and back up your readable JSON ledger using your computer&apos;s standard file selector dialog—no login, no server database, and your categories, keyword rules, closed accounts, and account types all travel together in one file.
+                Open and back up your readable CCF Data File using your computer&apos;s standard file selector dialog—no login, no server database, and your categories, keyword rules, closed accounts, and account types all travel together in one <span className="font-mono text-xs">.ccf.json</span> file.
               </p>
             </div>
           </div>
@@ -394,7 +464,7 @@ export function WelcomeView({
       <footer className="border-t border-slate-200/80 dark:border-slate-800/80 py-6">
         <div className="max-w-6xl mx-auto px-4 sm:px-8 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
           <span>Clear Cashflow</span>
-          <span>No server database · Stored privately in your browser and local JSON files.</span>
+          <span>No server database · Stored privately in your browser and CCF Data Files (.ccf.json).</span>
         </div>
       </footer>
     </div>

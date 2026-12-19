@@ -49,6 +49,7 @@ export default function App() {
   const [editorState, setEditorState] = useState<{
     open: boolean;
     transaction: Transaction | null;
+    title?: string;
   }>({ open: false, transaction: null });
   const [drillDown, setDrillDown] = useState<DrillDownContext | null>(null);
   const [autoCatPreviewOpen, setAutoCatPreviewOpen] = useState(false);
@@ -707,7 +708,7 @@ export default function App() {
       <input
         ref={localFileInputRef}
         type="file"
-        accept=".json,application/json"
+        accept=".ccf.json"
         className="hidden"
         onChange={(e) => void handleLocalFileInputChange(e, closeStorageModal)}
       />
@@ -732,6 +733,7 @@ export default function App() {
             localFileName={localFileName}
             hasUnsavedFileChanges={hasUnsavedFileChanges}
             isDark={isDark}
+            onAddExpense={() => setEditorState({ open: true, transaction: null, title: 'New Expense' })}
             onOpenImport={() => setImportOpen(true)}
             onUndo={handleUndo}
             onRequestLoadFromFile={() => void requestLoadFromFile(closeStorageModal)}
@@ -747,6 +749,7 @@ export default function App() {
               hasUnsavedFileChanges={hasUnsavedFileChanges}
               isDark={isDark}
               onUndo={handleUndo}
+              onAddExpense={() => setEditorState({ open: true, transaction: null, title: 'New Expense' })}
               onOpenImport={() => setImportOpen(true)}
               onOpenStorageModal={() => setStorageModalOpen(true)}
               onToggleDark={handleToggleDark}
@@ -864,6 +867,7 @@ export default function App() {
           <TransactionEditorModal
             open={editorState.open}
             transaction={editorState.transaction}
+            title={editorState.title}
             categories={ledger.categories}
             accounts={accountsList}
             onClose={() => setEditorState({ open: false, transaction: null })}
@@ -927,7 +931,7 @@ export default function App() {
           <ConfirmDialog
             open={confirmClearStorageOpen}
             title="Clear all browser storage?"
-            description="This removes your saved ledger, categories, keyword rules, and preferences from this browser. Any local JSON files saved on your computer will remain untouched."
+            description="This removes your saved ledger, categories, keyword rules, and preferences from this browser. Any CCF Data Files (.ccf.json) saved on your computer will remain untouched."
             details={[
               `${ledger.transactions.length.toLocaleString()} transaction(s) in browser`,
               `${ledger.categories.length} category entries`,
@@ -943,7 +947,7 @@ export default function App() {
           <ConfirmDialog
             open={pendingBulkDeleteIds !== null}
             title={`Delete ${pendingBulkDeleteIds?.length ?? 0} transaction(s)?`}
-            description="These transactions will be removed from your ledger. You can undo right away or restore from a saved local JSON file backup."
+            description="These transactions will be removed from your ledger. You can undo right away or restore from a saved CCF Data File (.ccf.json) backup."
             confirmLabel="Delete Transactions"
             destructive
             onConfirm={handleConfirmBulkDelete}

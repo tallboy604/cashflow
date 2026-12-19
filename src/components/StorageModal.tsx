@@ -12,7 +12,13 @@ import {
 } from 'lucide-react';
 import { LedgerDocument } from '../types/finance';
 import { formatApproximateBytes } from '../services/browserStorage';
-import { canUseNativeSavePicker, DEFAULT_LEDGER_FILENAME } from '../services/localFile';
+import {
+  canUseNativeSavePicker,
+  DEFAULT_LEDGER_FILENAME,
+  ensureCcfFileName,
+  LEDGER_FILE_DESCRIPTION,
+  LEDGER_FILE_EXTENSION,
+} from '../services/localFile';
 
 interface StorageModalProps {
   open: boolean;
@@ -81,7 +87,7 @@ export function StorageModal({
   if (!open) return null;
 
   const nativeSaveSupported = canUseNativeSavePicker();
-  const activeSuggestedName = localFileName || DEFAULT_LEDGER_FILENAME;
+  const activeSuggestedName = ensureCcfFileName(localFileName);
 
   const handleSaveAsClick = () => {
     if (nativeSaveSupported) {
@@ -94,7 +100,7 @@ export function StorageModal({
 
   const handleConfirmSaveAs = (e: React.FormEvent) => {
     e.preventDefault();
-    const targetName = customSaveName.trim() || activeSuggestedName;
+    const targetName = ensureCcfFileName(customSaveName.trim() || activeSuggestedName);
     setSaveAsOpen(false);
     onSaveToFile(targetName, true);
   };
@@ -116,7 +122,7 @@ export function StorageModal({
               Data &amp; Local Storage
             </h2>
             <p className="text-[11px] text-slate-500 dark:text-slate-400">
-              Saved automatically in your browser · Export or restore via local JSON file anytime
+              Saved automatically in your browser · Export or restore via {LEDGER_FILE_DESCRIPTION} ({LEDGER_FILE_EXTENSION}) anytime
             </p>
           </div>
           <button
@@ -180,7 +186,9 @@ export function StorageModal({
                 </div>
                 <div className="min-w-0">
                   <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
-                    {localFileName ? `Local File: ${localFileName}` : 'Local File Backup (.json)'}
+                    {localFileName
+                      ? `${LEDGER_FILE_DESCRIPTION}: ${localFileName}`
+                      : `${LEDGER_FILE_DESCRIPTION} (${LEDGER_FILE_EXTENSION})`}
                   </p>
                   <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                     {localFileSavedAt
@@ -190,8 +198,8 @@ export function StorageModal({
                       : localFileName
                       ? hasLocalFileHandle
                         ? 'Opened via file selector · Saving updates this file directly'
-                        : 'Loaded from local file'
-                      : 'Open or export your entire ledger (transactions, categories, rules & account types) as JSON'}
+                        : `Loaded from ${LEDGER_FILE_DESCRIPTION}`
+                      : `Open or export your entire ledger (transactions, categories, rules & account types) as a ${LEDGER_FILE_DESCRIPTION} (${LEDGER_FILE_EXTENSION})`}
                   </p>
                 </div>
               </div>
@@ -245,7 +253,7 @@ export function StorageModal({
                   value={customSaveName}
                   onChange={(e) => setCustomSaveName(e.target.value)}
                   placeholder={DEFAULT_LEDGER_FILENAME}
-                  aria-label="Save file name"
+                  aria-label="Save CCF Data File name"
                   className="flex-1 min-w-[180px] min-h-[36px] bg-white dark:bg-[#161D22] border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-1.5 text-xs font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600/30"
                 />
                 <button
@@ -253,7 +261,7 @@ export function StorageModal({
                   className="min-h-[36px] px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                 >
                   <Check className="w-3.5 h-3.5" />
-                  Save File
+                  Save {LEDGER_FILE_DESCRIPTION}
                 </button>
                 <button
                   type="button"
@@ -297,7 +305,9 @@ export function StorageModal({
               className="inline-flex items-center gap-2 text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
             >
               <FileCode2 className="w-4 h-4" />
-              {showRawJson ? 'Hide readable JSON preview' : 'Preview human-readable JSON file'}
+              {showRawJson
+                ? `Hide ${LEDGER_FILE_DESCRIPTION} preview`
+                : `Preview readable ${LEDGER_FILE_DESCRIPTION} (${LEDGER_FILE_EXTENSION})`}
             </button>
 
             {showRawJson && (
